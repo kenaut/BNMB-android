@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { loadProgress, saveProgress } from "../storage/persistence";
+import { loadProgress, saveProgress, SETTINGS_APPLIED_EVENT } from "../storage/persistence";
 import type { ThemeMode } from "../storage/progress";
 import { applyTheme, watchSystemTheme } from "./theme";
 
@@ -15,6 +15,13 @@ export function useTheme() {
     if (mode !== "system") return;
     return watchSystemTheme(() => applyTheme("system"));
   }, [mode]);
+
+  // 云同步写入远端设置后，刷新展示的主题（不触发上传）
+  useEffect(() => {
+    const onApplied = () => setMode(loadProgress().theme);
+    window.addEventListener(SETTINGS_APPLIED_EVENT, onApplied);
+    return () => window.removeEventListener(SETTINGS_APPLIED_EVENT, onApplied);
+  }, []);
 
   const changeTheme = useCallback((next: ThemeMode) => {
     saveProgress({ ...loadProgress(), theme: next });

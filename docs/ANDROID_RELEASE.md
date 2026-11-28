@@ -7,8 +7,8 @@
 | 项目 | 值 |
 | --- | --- |
 | applicationId | `com.kenaut.bnmb`（不可更改，否则会被视为新应用） |
-| versionCode | 4 |
-| versionName | 0.3.1 |
+| versionCode | 9 |
+| versionName | 0.6.0 |
 | 签名别名 | `bnmb` |
 | 证书 SHA-256 | `f74f26481a5d7756345b12b0658542a3d817a0fec843a850b6aff343140d03b3` |
 | 数据存储 | WebView `localStorage`，key 为 `bnmb-progress`，位于应用私有目录 |
@@ -85,12 +85,12 @@ BNMB_KEY_PASSWORD='***' \
 
 未提供任何签名参数时，构建仍会成功，但产物为 `app-release-unsigned.apk`（不可直接分发）。Debug 构建始终使用系统 debug 签名，不受影响。
 
-产物路径：`android/app/build/outputs/apk/release/app-release.apk`
+产物路径：`android/app/build/outputs/apk/release/BNMB_android-v<versionName>.apk`（构建输出已按模板命名）
 
 ## 5. 验证签名
 
 ```bash
-APK=android/app/build/outputs/apk/release/app-release.apk
+APK=$(ls android/app/build/outputs/apk/release/*.apk | head -1)
 APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
 
 "$APKSIGNER" verify --verbose --print-certs "$APK"

@@ -91,7 +91,7 @@ export default function DataSettings({ onChanged }: { onChanged: () => void }) {
     <section style={cardStyle}>
       <h3 style={sectionTitleStyle}>数据管理</h3>
       <p style={{ margin: "0 0 12px", color: "var(--text-secondary)", fontSize: 13 }}>
-        数据仅保存在本设备浏览器中（localStorage），不会上传到任何服务器。
+        未登录时数据仅保存在本设备浏览器中（localStorage）；登录后会自动同步到你的云端账号，TTS API Key 始终只保存在本设备。
       </p>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <button onClick={handleExport} style={btnStyle}>导出数据</button>

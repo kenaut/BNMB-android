@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { playSound } from "../audio/sound";
-import { loadProgress, saveProgress } from "../storage/persistence";
+import AccountSettings from "./AccountSettings";
+import { loadProgress, saveProgress, SETTINGS_APPLIED_EVENT } from "../storage/persistence";
 import type { PracticeMode, Preferences, ThemeMode } from "../storage/progress";
 import { THEME_LABELS, THEME_MODES } from "../theme/theme";
 import {
@@ -342,6 +343,18 @@ export default function SettingsScreen({
     getAndroidTtsStatus(),
   );
 
+  // 云同步写入远端设置后刷新本页展示（不触发上传）
+  useEffect(() => {
+    const onApplied = () => {
+      const p = loadProgress();
+      setMode(p.practiceMode);
+      setPrefs(p.preferences);
+      setSoundVolume(p.soundVolume);
+    };
+    window.addEventListener(SETTINGS_APPLIED_EVENT, onApplied);
+    return () => window.removeEventListener(SETTINGS_APPLIED_EVENT, onApplied);
+  }, []);
+
   const pick = (m: PracticeMode) => {
     persistMode(m);
     setMode(m);
@@ -634,6 +647,7 @@ export default function SettingsScreen({
                 ) : localUsable ? (
                   <span style={{ color: "var(--success)" }}>
                     系统语音引擎可用，可离线朗读日语，无需网络与 API Key。
+                    {androidStatus?.engine ? `（当前引擎：${androidStatus.engine}）` : ""}
                   </span>
                 ) : (
                   <>
@@ -643,6 +657,17 @@ export default function SettingsScreen({
                     <br />
                     请安装或启用 <strong>Speech Services（Google 语音服务）</strong>{" "}
                     等 TTS 引擎，并在系统「文字转语音输出」设置中将其设为首选引擎、下载「日语（日本）」语音数据；完成后点下方「重新检测」。
+                    {androidStatus?.engine ? (
+                      <>
+                        <br />
+                        <span style={{ color: "var(--text-tertiary)" }}>
+                          已尝试的引擎：{androidStatus.engine}
+                          {typeof androidStatus.lastError === "number"
+                            ? `；语言返回码：${androidStatus.lastError}`
+                            : ""}
+                        </span>
+                      </>
+                    ) : null}
                   </>
                 )}
               </div>
@@ -806,6 +831,8 @@ export default function SettingsScreen({
 
   return (
     <div style={{ display: "grid", gap: 16 }}>
+      <AccountSettings />
+
       <section
         style={{
           backgroundColor: "var(--surface)",

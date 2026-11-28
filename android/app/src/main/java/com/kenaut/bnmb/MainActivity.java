@@ -10,7 +10,10 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
+import android.speech.tts.TextToSpeech.EngineInfo;
+import android.util.Log;
 import android.view.View;
+import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.JsResult;
 import android.webkit.ValueCallback;
@@ -32,8 +35,13 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -52,6 +60,11 @@ public class MainActivity extends Activity {
     private static final int BACKGROUND_COLOR = Color.parseColor("#f7f7f5");
     /** 与网页深色主题 --bg 一致 */
     private static final int DARK_BACKGROUND_COLOR = Color.parseColor("#0d1117");
+    private static final String TTS_TAG = "BNMB/Tts";
+    /** 生产 Cloudflare Worker：前端走相对路径 /api，由 fetch shim 经原生转发到这里（服务端到服务端，免 CORS）。 */
+    private static final String API_WORKER_ORIGIN =
+            "https://bnmb-api.liuhuiquan12022.workers.dev";
+    private static final String API_TAG = "BNMB/Api";
 
     private WebView webView;
     private ImageView splashView;
@@ -61,6 +74,14 @@ public class MainActivity extends Activity {
     /** 引擎状态会被 JS 桥线程读取，需要可见性保证 */
     private volatile boolean ttsReady;
     private volatile boolean ttsJapanese;
+    /** 当前实际使用的引擎包名（设置页诊断展示） */
+    private volatile String ttsEngineName;
+    /** 最近一次语言检测返回码，>=0 为可用，<0 为缺失/不支持 */
+    private volatile int ttsLastError;
+    /** 默认引擎不支持日语时，逐个尝试的候选引擎队列 */
+    private List<String> ttsPendingEngines;
+    /** 当前正在初始化的引擎包名（避免依赖 API 26 的 getCurrentEngine） */
+    private volatile String ttsTryingEngine;
     /** 等待用户选择保存位置后再写入的备份内容 */
     private String pendingExportContent;
     private String cachedVideoPath;
@@ -189,28 +210,219 @@ public class MainActivity extends Activity {
         public void setSystemBarsDark(boolean dark) {
             runOnUiThread(() -> configureSystemBars(dark));
         }
+
+        /**
+         * fetch shim 把同源 /api/* 请求序列化后交给原生转发到生产 Worker。
+         * 原因：Worker 下发的是 SameSite=Lax Cookie，跨站（appassets → workers.dev）fetch 不会携带，
+         * 且 WebResourceRequest 不暴露请求体，无法在 shouldInterceptRequest 里转发 POST。
+         */
+        @JavascriptInterface
+        public void fetchApi(String json) {
+            proxyApiRequest(json);
+        }
     }
 
-    /** 初始化系统 TTS 引擎；重复调用用于「重新检测」（例如用户刚装好语音引擎） */
-    private void initTts() {
+    /** 由 fetch shim 调用：转发 /api 请求到生产 Worker，Cookie 在 WebView 同源（appassets）下存取。 */
+    private void proxyApiRequest(String json) {
+        new Thread(() -> {
+            int id = -1;
+            try {
+                JSONObject req = new JSONObject(json);
+                id = req.optInt("id", -1);
+                String method = req.optString("method", "GET").toUpperCase(Locale.ROOT);
+                URL src = new URL(req.getString("url"));
+                String target = API_WORKER_ORIGIN + src.getPath()
+                        + (src.getQuery() != null ? "?" + src.getQuery() : "");
+                HttpURLConnection conn = (HttpURLConnection) new URL(target).openConnection();
+                try {
+                    conn.setRequestMethod(method);
+                    conn.setInstanceFollowRedirects(false);
+                    conn.setConnectTimeout(10000);
+                    conn.setReadTimeout(15000);
+
+                    CookieManager cm = CookieManager.getInstance();
+                    String cookie = cm.getCookie(START_URL);
+                    if (cookie != null && !cookie.isEmpty()) {
+                        conn.setRequestProperty("Cookie", cookie);
+                    }
+                    JSONObject hdrs = req.optJSONObject("headers");
+                    if (hdrs != null) {
+                        Iterator<String> it = hdrs.keys();
+                        while (it.hasNext()) {
+                            String k = it.next();
+                            String v = hdrs.optString(k, null);
+                            if (v == null) continue;
+                            String lk = k.toLowerCase(Locale.ROOT);
+                            // 跳过由连接层管理的头
+                            if (lk.equals("cookie") || lk.equals("host")
+                                    || lk.equals("content-length") || lk.equals("connection")) {
+                                continue;
+                            }
+                            conn.setRequestProperty(k, v);
+                        }
+                    }
+
+                    String body = req.optString("body", null);
+                    if (body != null && !"GET".equals(method) && !"HEAD".equals(method)) {
+                        conn.setDoOutput(true);
+                        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+                        conn.setFixedLengthStreamingMode(bytes.length);
+                        conn.getOutputStream().write(bytes);
+                    }
+
+                    int status = conn.getResponseCode();
+                    InputStream is = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
+                    String respBody = is != null
+                            ? new String(readAllBytes(is), StandardCharsets.UTF_8) : "";
+
+                    List<String> setCookies = conn.getHeaderFields().get("Set-Cookie");
+                    if (setCookies != null) {
+                        for (String sc : setCookies) {
+                            // 剥离 Domain 属性，让 CookieManager 按 appassets 同源存为 host-only
+                            cm.setCookie(START_URL, stripDomainAttribute(sc));
+                        }
+                        cm.flush();
+                    }
+
+                    JSONObject respHeaders = new JSONObject();
+                    String ct = conn.getContentType();
+                    if (ct != null) respHeaders.put("content-type", ct);
+                    String loc = conn.getHeaderField("Location");
+                    if (loc != null) respHeaders.put("location", loc);
+
+                    JSONObject resp = new JSONObject();
+                    resp.put("status", status);
+                    String msg = conn.getResponseMessage();
+                    resp.put("statusText", msg == null ? "" : msg);
+                    resp.put("headers", respHeaders);
+                    resp.put("body", respBody);
+                    resolveApi(id, resp.toString());
+                } finally {
+                    conn.disconnect();
+                }
+            } catch (Exception e) {
+                Log.w(API_TAG, "API 代理失败 id=" + id, e);
+                // status=0 让前端按网络错误处理（AuthProvider 据此降级为 offline）
+                try {
+                    JSONObject resp = new JSONObject();
+                    resp.put("status", 0);
+                    resp.put("statusText", "network_error");
+                    resp.put("body", "");
+                    resolveApi(id, resp.toString());
+                } catch (Exception ignored) {
+                }
+            }
+        }).start();
+    }
+
+    /** 把原生响应回传给 fetch shim 的回调（必须在 UI 线程 evaluateJavascript）。 */
+    private void resolveApi(int id, String respJson) {
+        final String script = "window.__bnmbApiResolve && window.__bnmbApiResolve("
+                + id + "," + respJson + ")";
+        if (webView != null) {
+            webView.post(() -> webView.evaluateJavascript(script, null));
+        }
+    }
+
+    /** 移除 Set-Cookie 中的 Domain 属性，使其按当前页 origin 存为 host-only。 */
+    private static String stripDomainAttribute(String cookie) {
+        return cookie.replaceAll("(?i);?\\s*domain=[^;]*", "");
+    }
+
+    private static byte[] readAllBytes(InputStream is) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = is.read(buf)) != -1) {
+            out.write(buf, 0, n);
+        }
+        return out.toByteArray();
+    }
+
+    /** 释放当前 TTS 引擎；切换引擎与 Activity 销毁时调用 */
+    private void shutdownTts() {
         if (textToSpeech != null) {
-            textToSpeech.shutdown();
+            try {
+                textToSpeech.stop();
+            } catch (Exception ignored) {
+            }
+            try {
+                textToSpeech.shutdown();
+            } catch (Exception ignored) {
+            }
             textToSpeech = null;
         }
+    }
+
+    /** 初始化系统 TTS 引擎；重复调用用于「重新检测」（例如用户刚装好语音引擎）。
+     *  默认引擎往往只支持中文，会逐个尝试已安装的引擎，选第一个支持日语的。 */
+    private void initTts() {
+        shutdownTts();
         ttsReady = false;
         ttsJapanese = false;
+        ttsEngineName = null;
+        ttsLastError = 0;
+        ttsPendingEngines = null;
+        ttsTryingEngine = null;
         try {
-            textToSpeech = new TextToSpeech(getApplicationContext(), status -> {
-                TextToSpeech engine = textToSpeech;
-                ttsReady = status == TextToSpeech.SUCCESS && engine != null;
-                if (ttsReady) {
-                    ttsJapanese = engine.isLanguageAvailable(Locale.JAPANESE)
-                            >= TextToSpeech.LANG_AVAILABLE;
-                }
-            });
+            textToSpeech = new TextToSpeech(getApplicationContext(), this::onTtsInit);
         } catch (Exception e) {
             // 设备没有任何 TTS 引擎时构造可能直接失败
-            ttsReady = false;
+            ttsLastError = -2;
+            Log.w(TTS_TAG, "构造默认 TTS 失败", e);
+        }
+    }
+
+    /** TextToSpeech 初始化回调：检查日语支持，不支持则切换到下一个候选引擎 */
+    private void onTtsInit(int status) {
+        TextToSpeech engine = textToSpeech;
+        if (status != TextToSpeech.SUCCESS || engine == null) {
+            ttsLastError = status;
+            Log.w(TTS_TAG, "TTS 初始化失败 status=" + status);
+            tryNextEngine();
+            return;
+        }
+        String name = ttsTryingEngine != null ? ttsTryingEngine : "default";
+        int avail = engine.isLanguageAvailable(Locale.JAPANESE);
+        if (avail >= TextToSpeech.LANG_AVAILABLE) {
+            ttsReady = true;
+            ttsJapanese = true;
+            ttsEngineName = name;
+            ttsLastError = avail;
+            Log.i(TTS_TAG, "TTS 就绪 engine=" + name + " ja=" + avail);
+            return;
+        }
+        Log.i(TTS_TAG, "引擎 " + name + " 不支持日语 avail=" + avail);
+        // 首次进入此分支时收集所有已安装引擎，逐个尝试
+        if (ttsPendingEngines == null) {
+            ttsPendingEngines = new ArrayList<>();
+            try {
+                for (EngineInfo info : engine.getEngines()) {
+                    // 默认引擎包名在 minSdk 24 下无法直接获取，全量收集逐个尝试；
+                    // 已失败的默认引擎最多再重试一次，不影响最终结果。
+                    if (info.name != null) ttsPendingEngines.add(info.name);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        tryNextEngine();
+    }
+
+    /** 默认引擎不支持日语时，依次尝试其它已安装引擎 */
+    private void tryNextEngine() {
+        if (ttsPendingEngines == null || ttsPendingEngines.isEmpty()) {
+            if (ttsLastError == 0) ttsLastError = -99;
+            Log.w(TTS_TAG, "未找到支持日语的 TTS 引擎");
+            return;
+        }
+        String candidate = ttsPendingEngines.remove(0);
+        shutdownTts();
+        ttsTryingEngine = candidate;
+        try {
+            textToSpeech = new TextToSpeech(getApplicationContext(), this::onTtsInit, candidate);
+        } catch (Exception e) {
+            Log.w(TTS_TAG, "构造引擎失败 " + candidate, e);
+            tryNextEngine();
         }
     }
 
@@ -218,7 +430,15 @@ public class MainActivity extends Activity {
     private class TtsBridge {
         @JavascriptInterface
         public String getStatus() {
-            return "{\"ready\":" + ttsReady + ",\"japanese\":" + (ttsReady && ttsJapanese) + "}";
+            JSONObject o = new JSONObject();
+            try {
+                o.put("ready", ttsReady);
+                o.put("japanese", ttsReady && ttsJapanese);
+                o.put("engine", ttsEngineName != null ? ttsEngineName : JSONObject.NULL);
+                o.put("lastError", ttsLastError);
+            } catch (Exception ignored) {
+            }
+            return o.toString();
         }
 
         @JavascriptInterface
@@ -226,18 +446,31 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 TextToSpeech engine = textToSpeech;
                 if (!ttsReady || engine == null || text == null || text.isEmpty()) return;
-                engine.setLanguage(Locale.JAPANESE);
+                int langResult = engine.setLanguage(Locale.JAPANESE);
+                if (langResult < TextToSpeech.LANG_AVAILABLE) {
+                    ttsLastError = langResult;
+                    Log.w(TTS_TAG, "setLanguage(ja) 失败 code=" + langResult
+                            + " engine=" + ttsEngineName);
+                    return;
+                }
                 Bundle params = new Bundle();
                 params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume);
                 // QUEUE_FLUSH：新朗读打断上一段，与网页端「同时只播一段」一致
-                engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, "bnmb-tts");
+                int r = engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, "bnmb-tts");
+                Log.i(TTS_TAG, "speak 返回 " + r + " 文本=\"" + text
+                        + "\" engine=" + ttsEngineName);
             });
         }
 
         @JavascriptInterface
         public void stop() {
             runOnUiThread(() -> {
-                if (textToSpeech != null) textToSpeech.stop();
+                if (textToSpeech != null) {
+                    try {
+                        textToSpeech.stop();
+                    } catch (Exception ignored) {
+                    }
+                }
             });
         }
 
@@ -480,11 +713,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        if (textToSpeech != null) {
-            textToSpeech.stop();
-            textToSpeech.shutdown();
-            textToSpeech = null;
-        }
+        shutdownTts();
         if (updateManager != null) {
             updateManager.shutdown();
         }

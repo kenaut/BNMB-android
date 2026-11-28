@@ -1,3 +1,4 @@
+import com.android.build.gradle.api.ApkVariantOutput
 import java.io.FileInputStream
 import java.util.Properties
 
@@ -25,6 +26,10 @@ val hasReleaseSigning = !releaseStoreFile.isNullOrBlank() &&
     !releaseKeyAlias.isNullOrBlank() &&
     !releaseKeyPassword.isNullOrBlank()
 
+// Beta 测试包专用版本：与正式版独立（随机生成），便于多版本并存测试；正式版不受影响
+val betaVersionCode = 931665
+val betaVersionName = "0.5.1-beta.738"
+
 android {
     namespace = "com.kenaut.bnmb"
     compileSdk = 36
@@ -33,8 +38,9 @@ android {
         applicationId = "com.kenaut.bnmb"
         minSdk = 24
         targetSdk = 34
-        versionCode = 8
-        versionName = "0.5.1"
+        versionCode = 9
+        versionName = "0.6.0"
+        manifestPlaceholders["appLabel"] = "变にまび"
     }
 
     signingConfigs {
@@ -57,11 +63,36 @@ android {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
+        // 测试包：与正式版共存（独立包名 + 应用名），复用正式签名，可直接安装；不发版
+        create("beta") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".beta"
+            manifestPlaceholders["appLabel"] = "变にまび Beta"
+        }
     }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+// 正式版输出文件名按历史模板：BNMB_android-v<versionName>.apk
+android.applicationVariants.all {
+    if (buildType.name == "release") {
+        outputs.all {
+            (this as ApkVariantOutput).outputFileName = "BNMB_android-v${versionName}.apk"
+        }
+    }
+}
+
+// 仅对 beta 变体覆盖版本号（正式版 versionCode=9 / versionName=0.6.0 保持不变）
+androidComponents {
+    onVariants(selector().withBuildType("beta")) { variant ->
+        variant.outputs.forEach { output ->
+            output.versionCode.set(betaVersionCode)
+            output.versionName.set(betaVersionName)
+        }
     }
 }
 

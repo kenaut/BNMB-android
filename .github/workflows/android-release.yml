@@ -79,7 +79,7 @@ jobs:
 
       - name: Verify signature
         run: |
-          APK=android/app/build/outputs/apk/release/app-release.apk
+          APK=$(ls android/app/build/outputs/apk/release/*.apk 2>/dev/null | head -1)
           APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           BUILD_TOOLS=$(dirname "$APKSIGNER")
           "$APKSIGNER" verify --verbose --print-certs "$APK"
@@ -93,7 +93,7 @@ jobs:
           fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
-          APK=android/app/build/outputs/apk/release/app-release.apk
+          APK=$(ls android/app/build/outputs/apk/release/*.apk 2>/dev/null | head -1)
           BUILT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           VERSION_CODE=$("$BUILT/aapt" dump badging "$APK" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p")
           MIN_SDK=$("$BUILT/aapt" dump badging "$APK" | sed -n "s/.*sdkVersion:'\([0-9]*\)'.*/\1/p")

@@ -2,6 +2,9 @@ node_modules
 dist
 *.local
 
+# IDE 工作目录（spec/计划文档，不入库）
+.trae/
+
 # Android 构建产物与本地环境
 .gradle-home/
 android/.gradle/

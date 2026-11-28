@@ -134,9 +134,9 @@ export default function UpdateScreen({ onBack }: { onBack: () => void }) {
           marginBottom: 12,
           fontSize: 15,
           borderRadius: 6,
-          border: "1px solid #d0d7de",
-          backgroundColor: "#fff",
-          color: "#1f2328",
+          border: "1px solid var(--border)",
+          backgroundColor: "var(--surface)",
+          color: "var(--text)",
           cursor: "pointer",
         }}
       >
@@ -145,7 +145,7 @@ export default function UpdateScreen({ onBack }: { onBack: () => void }) {
 
       <section style={cardStyle}>
         <h2 style={{ margin: "0 0 4px", fontSize: 20 }}>版本更新</h2>
-        <p style={{ margin: "0 0 16px", fontSize: 13, color: "#57606a" }}>
+        <p style={{ margin: "0 0 16px", fontSize: 13, color: "var(--text-secondary)" }}>
           从 GitHub 与 Gitee 镜像同时检查最新发行版，下载后由系统安装器完成更新。
         </p>
 
@@ -171,9 +171,9 @@ export default function UpdateScreen({ onBack }: { onBack: () => void }) {
                 fontSize: 12,
                 padding: "3px 10px",
                 borderRadius: 10,
-                border: `1px solid ${source.ok ? "#1a7f37" : "#d0d7de"}`,
-                color: source.ok ? "#1a7f37" : "#8c959f",
-                backgroundColor: source.ok ? "#e8f5ec" : "#f6f8fa",
+                border: `1px solid ${source.ok ? "var(--success)" : "var(--border)"}`,
+                color: source.ok ? "var(--success)" : "var(--text-tertiary)",
+                backgroundColor: source.ok ? "var(--success-bg)" : "var(--surface-subtle)",
               }}
             >
               {SOURCE_LABEL[source.name] ?? source.name} {source.ok ? "可用" : "不可用"}
@@ -183,10 +183,10 @@ export default function UpdateScreen({ onBack }: { onBack: () => void }) {
 
         <div
           style={{
-            border: "1px solid #d0d7de",
+            border: "1px solid var(--border)",
             borderRadius: 8,
             padding: 16,
-            backgroundColor: "#f6f8fa",
+            backgroundColor: "var(--surface-subtle)",
             marginBottom: 16,
           }}
         >
@@ -198,7 +198,7 @@ export default function UpdateScreen({ onBack }: { onBack: () => void }) {
               margin: 0,
               fontSize: 13,
               lineHeight: 1.7,
-              color: "#57606a",
+              color: "var(--text-secondary)",
               whiteSpace: "pre-wrap",
               wordBreak: "break-word",
               maxHeight: 260,
@@ -216,10 +216,10 @@ export default function UpdateScreen({ onBack }: { onBack: () => void }) {
               fontSize: 13,
               color:
                 notice.type === "error"
-                  ? "#cf222e"
+                  ? "var(--danger)"
                   : notice.type === "ok"
-                    ? "#1a7f37"
-                    : "#57606a",
+                    ? "var(--success)"
+                    : "var(--text-secondary)",
             }}
           >
             {notice.text}
@@ -232,7 +232,7 @@ export default function UpdateScreen({ onBack }: { onBack: () => void }) {
               style={{
                 height: 6,
                 borderRadius: 3,
-                backgroundColor: "#eaeef2",
+                backgroundColor: "var(--border-muted)",
                 overflow: "hidden",
               }}
             >
@@ -240,12 +240,12 @@ export default function UpdateScreen({ onBack }: { onBack: () => void }) {
                 style={{
                   width: `${Math.min(100, Math.max(0, progress.percent))}%`,
                   height: "100%",
-                  backgroundColor: "#0969da",
+                  backgroundColor: "var(--accent)",
                   transition: "width 0.2s",
                 }}
               />
             </div>
-            <div style={{ marginTop: 6, fontSize: 12, color: "#57606a" }}>{progress.status}</div>
+            <div style={{ marginTop: 6, fontSize: 12, color: "var(--text-secondary)" }}>{progress.status}</div>
           </div>
         )}
 
@@ -264,7 +264,7 @@ export default function UpdateScreen({ onBack }: { onBack: () => void }) {
         </div>
 
         {info?.source && (
-          <p style={{ margin: "12px 0 0", fontSize: 12, color: "#8c959f" }}>
+          <p style={{ margin: "12px 0 0", fontSize: 12, color: "var(--text-tertiary)" }}>
             本次信息来自 {SOURCE_LABEL[info.source] ?? info.source}
           </p>
         )}
@@ -274,22 +274,22 @@ export default function UpdateScreen({ onBack }: { onBack: () => void }) {
 }
 
 const cardStyle: CSSProperties = {
-  backgroundColor: "#fff",
-  border: "1px solid #d0d7de",
+  backgroundColor: "var(--surface)",
+  border: "1px solid var(--border)",
   borderRadius: 8,
   padding: 24,
 };
 
 const labelStyle: CSSProperties = {
   fontSize: 12,
-  color: "#8c959f",
+  color: "var(--text-tertiary)",
   marginBottom: 2,
 };
 
 const valueStyle: CSSProperties = {
   fontSize: 18,
   fontWeight: 600,
-  color: "#1f2328",
+  color: "var(--text)",
 };
 
 const btnStyle: CSSProperties = {
@@ -297,8 +297,8 @@ const btnStyle: CSSProperties = {
   padding: "8px 20px",
   fontSize: 15,
   borderRadius: 6,
-  border: "1px solid #d0d7de",
-  backgroundColor: "#fff",
-  color: "#1f2328",
+  border: "1px solid var(--border)",
+  backgroundColor: "var(--surface)",
+  color: "var(--text)",
   cursor: "pointer",
 };

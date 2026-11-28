@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   exportFileName,
   loadProgress,
+  loadSyncMeta,
   parseImport,
   saveProgress,
   clearProgress,
@@ -95,6 +96,29 @@ describe("saveProgress / clearProgress", () => {
     saveProgress(sampleProgress(), s);
     clearProgress(s);
     expect(loadProgress(s)).toEqual(createDefaultProgress());
+  });
+});
+
+describe("设置同步时间戳", () => {
+  it("仅统计变化时不刷新设置时间戳", () => {
+    const s = fakeStorage();
+    saveProgress(sampleProgress(), s);
+    expect(loadSyncMeta(s).settingsUpdatedAt).toBe(0);
+
+    const p = { ...sampleProgress(), totalQuestions: 20, totalSessions: 2 };
+    saveProgress(p, s);
+    expect(loadSyncMeta(s).settingsUpdatedAt).toBe(0);
+  });
+
+  it("设置变化时刷新时间戳；touchSync=false 时不刷新", () => {
+    const s = fakeStorage();
+    saveProgress(sampleProgress(), s);
+    saveProgress({ ...sampleProgress(), theme: "dark" }, s);
+    const stamped = loadSyncMeta(s).settingsUpdatedAt;
+    expect(stamped).toBeGreaterThan(0);
+
+    saveProgress({ ...sampleProgress(), theme: "light" }, s, { touchSync: false });
+    expect(loadSyncMeta(s).settingsUpdatedAt).toBe(stamped);
   });
 });
 

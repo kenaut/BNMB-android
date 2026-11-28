@@ -4,9 +4,12 @@ import type { ConjugatableFormId } from "../domain/conjugate";
 import type { VerbLevel } from "../domain/types";
 import { filterVerbsByLevels } from "../data/verbs";
 import { createQuestions, type Question } from "../quiz/quiz";
+import { recordCheckin } from "../storage/checkins";
+import { recordDeviceContribution } from "../storage/deviceStats";
 import { loadProgress, saveProgress } from "../storage/persistence";
 import { resolveQuestionForms } from "./mastery";
 import { applySessionResult } from "./progressUpdate";
+import { toLocalDate } from "./streak";
 import {
   answerSession,
   continueSession,
@@ -87,6 +90,9 @@ export function useTrainingSession(): TrainingSession {
     savedResultAtRef.current = result.startedAt;
     const progress = loadProgress();
     saveProgress(applySessionResult(progress, result));
+    recordCheckin(toLocalDate(result.endedAt));
+    // 本设备贡献值：同步时按增量上传，保证多设备并发练习不互相覆盖
+    recordDeviceContribution(result);
     // 完成提示音：与成绩写入共用同一把「每局一次」的守卫，避免 StrictMode 重放
     playSound("complete", progress.soundVolume);
   }, [state]);

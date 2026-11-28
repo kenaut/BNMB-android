@@ -20,6 +20,10 @@ export interface AndroidTtsStatus {
   ready: boolean;
   /** 引擎支持日语（含已下载语音数据） */
   japanese: boolean;
+  /** 实际选中的引擎包名，便于设置页诊断 */
+  engine?: string | null;
+  /** 最近一次语言检测返回码，>=0 可用，<0 缺失/不支持 */
+  lastError?: number;
 }
 
 interface AndroidTtsBridge {
@@ -49,7 +53,12 @@ export function getAndroidTtsStatus(): AndroidTtsStatus | null {
     const raw: unknown = JSON.parse(b.getStatus());
     if (typeof raw !== "object" || raw === null) return null;
     const o = raw as Record<string, unknown>;
-    return { ready: o.ready === true, japanese: o.japanese === true };
+    return {
+      ready: o.ready === true,
+      japanese: o.japanese === true,
+      engine: typeof o.engine === "string" ? o.engine : null,
+      lastError: typeof o.lastError === "number" ? o.lastError : undefined,
+    };
   } catch {
     return null;
   }
