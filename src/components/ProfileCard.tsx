@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { containsSensitiveWord } from "../profile/sensitive";
 import { loadProgress, saveProgress } from "../storage/persistence";
 import { toLocalDate } from "../training/streak";
 import { Avatar, AVATAR_PRESETS, readImageAsAvatar } from "./Avatar";
@@ -201,12 +202,18 @@ export default function ProfileCard() {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [picking, setPicking] = useState(false);
+  const [nicknameError, setNicknameError] = useState<string | null>(null);
 
   const saveNickname = () => {
     const nickname = draft.trim().slice(0, 24) || "学习者";
+    if (containsSensitiveWord(nickname)) {
+      setNicknameError("昵称包含不适宜的内容，请修改后再保存。");
+      return;
+    }
     const current = loadProgress();
     const next = { ...current, profile: { ...current.profile, nickname } };
     if (saveProgress(next)) setProgress(next);
+    setNicknameError(null);
     setEditing(false);
   };
 
@@ -255,10 +262,16 @@ export default function ProfileCard() {
                   autoFocus
                   value={draft}
                   maxLength={24}
-                  onChange={(e) => setDraft(e.target.value)}
+                  onChange={(e) => {
+                    setDraft(e.target.value);
+                    setNicknameError(null);
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") saveNickname();
-                    if (e.key === "Escape") setEditing(false);
+                    if (e.key === "Escape") {
+                      setNicknameError(null);
+                      setEditing(false);
+                    }
                   }}
                   style={{
                     fontSize: 16,
@@ -277,6 +290,7 @@ export default function ProfileCard() {
                 <button
                   onClick={() => {
                     setDraft(progress.profile.nickname);
+                    setNicknameError(null);
                     setEditing(true);
                   }}
                   style={linkBtnStyle}
@@ -285,6 +299,11 @@ export default function ProfileCard() {
                   <PencilIcon />
                 </button>
               </span>
+            )}
+            {nicknameError && (
+              <p role="alert" style={{ margin: "4px 0 0", fontSize: 12, color: "var(--danger)" }}>
+                {nicknameError}
+              </p>
             )}
             <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
               已完成 {progress.totalSessions} 局 · {progress.totalQuestions} 题

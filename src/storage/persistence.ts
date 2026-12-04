@@ -8,6 +8,7 @@ import {
   PROGRESS_VERSION,
   type UserProgress,
 } from "./progress";
+import type { WrongBookState } from "./wrongbook";
 
 export const STORAGE_KEY = "bnmb-progress";
 
@@ -186,7 +187,12 @@ export function clearProgress(storage: StorageLike | null = getSafeStorage()): v
 // ---------- 导入 / 导出 ----------
 
 export type ImportResult =
-  | { ok: true; progress: UserProgress }
+  | {
+      ok: true;
+      progress: UserProgress;
+      /** 备份中的错题本原始字段（旧备份可能没有）；由调用方校验后写入 */
+      wrongBook?: { entries: unknown; deleted: unknown };
+    }
   | { ok: false; error: string };
 
 /** 解析导入文件内容：验证 JSON、结构、version；失败返回明确错误信息 */
@@ -208,7 +214,12 @@ export function parseImport(text: string): ImportResult {
     };
   }
   // version 已匹配，sanitize 必然成功；缺字段会被补默认值
-  return { ok: true, progress: sanitizeProgress(parsed)! };
+  const record = parsed as Record<string, unknown>;
+  const wrongBook =
+    "wrongBook" in record || "wrongBookDeleted" in record
+      ? { entries: record.wrongBook, deleted: record.wrongBookDeleted }
+      : undefined;
+  return { ok: true, progress: sanitizeProgress(parsed)!, ...(wrongBook ? { wrongBook } : {}) };
 }
 
 /** 导出文件名：bnmb-backup-YYYY-MM-DD.json（本地日期） */
@@ -217,7 +228,13 @@ export function exportFileName(now: Date = new Date()): string {
   return `bnmb-backup-${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}.json`;
 }
 
-/** 导出为格式化 JSON 文本 */
-export function serializeProgress(progress: UserProgress): string {
-  return JSON.stringify(progress, null, 2);
+/** 导出为格式化 JSON 文本；传入错题本时一并写入备份（旧版本仍可忽略该字段） */
+export function serializeProgress(
+  progress: UserProgress,
+  wrongBook?: WrongBookState,
+): string {
+  const payload = wrongBook
+    ? { ...progress, wrongBook: wrongBook.entries, wrongBookDeleted: wrongBook.deleted }
+    : progress;
+  return JSON.stringify(payload, null, 2);
 }

@@ -32,7 +32,19 @@ export interface RecentResult {
   elapsedMs: number;
 }
 
-/** 个人资料（仅本地，不含任何敏感信息） */
+/** 性别（可选；未设置时不写入字段） */
+export type Gender = "male" | "female" | "other" | "private";
+
+/** 日语等级：按 JLPT 划分，none 表示无 JLPT 成绩 */
+export type JlptLevel = "N1" | "N2" | "N3" | "N4" | "N5" | "none";
+
+/** 联系方式：平台名称 + 平台内 ID */
+export interface ProfileContact {
+  platform: string;
+  id: string;
+}
+
+/** 个人资料（不含任何敏感信息） */
 export interface Profile {
   nickname: string;
   /**
@@ -42,6 +54,61 @@ export interface Profile {
    * - data:image/...：用户上传的本地图片（已压缩为小尺寸 data URL）
    */
   avatar?: string;
+  gender?: Gender;
+  /** 国家 / 地区代码（如 CN / JP / OTHER） */
+  country?: string;
+  /** 一级行政区（省 / 都道府县等） */
+  region?: string;
+  jlpt?: JlptLevel;
+  contact?: ProfileContact;
+}
+
+/** 一级行政区名称最大长度 */
+export const MAX_REGION_LENGTH = 40;
+/** 联系方式平台名称最大长度 */
+export const MAX_CONTACT_PLATFORM_LENGTH = 30;
+/** 联系方式 ID 最大长度 */
+export const MAX_CONTACT_ID_LENGTH = 64;
+
+const GENDERS: readonly Gender[] = ["male", "female", "other", "private"];
+const JLPT_LEVELS: readonly JlptLevel[] = ["N1", "N2", "N3", "N4", "N5", "none"];
+const COUNTRY_RE = /^[A-Z]{2,5}$/;
+
+function trimmedText(value: unknown, max: number): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const text = value.trim();
+  return text ? text.slice(0, max) : undefined;
+}
+
+function sanitizeProfile(raw: unknown): Profile {
+  const o = isRecord(raw) ? raw : {};
+  const profile: Profile = {
+    nickname: typeof o.nickname === "string" ? o.nickname.slice(0, 24) : "学习者",
+  };
+  if (
+    typeof o.avatar === "string" &&
+    o.avatar.length > 0 &&
+    o.avatar.length <= MAX_AVATAR_LENGTH
+  ) {
+    profile.avatar = o.avatar;
+  }
+  if (typeof o.gender === "string" && (GENDERS as readonly string[]).includes(o.gender)) {
+    profile.gender = o.gender as Gender;
+  }
+  if (typeof o.country === "string" && COUNTRY_RE.test(o.country)) {
+    profile.country = o.country;
+  }
+  const region = trimmedText(o.region, MAX_REGION_LENGTH);
+  if (region) profile.region = region;
+  if (typeof o.jlpt === "string" && (JLPT_LEVELS as readonly string[]).includes(o.jlpt)) {
+    profile.jlpt = o.jlpt as JlptLevel;
+  }
+  if (isRecord(o.contact)) {
+    const platform = trimmedText(o.contact.platform, MAX_CONTACT_PLATFORM_LENGTH);
+    const id = trimmedText(o.contact.id, MAX_CONTACT_ID_LENGTH);
+    if (platform && id) profile.contact = { platform, id };
+  }
+  return profile;
 }
 
 /** 头像数据最大长度（防止 localStorage 被大图撑爆，约 200KB） */
@@ -96,6 +163,8 @@ export interface UserProgress {
   totalSessions: number;
   /** 累计训练毫秒数 */
   totalElapsedMs: number;
+  /** 累计 XP：每局按成绩结算后累加，随账号同步并用于排行榜 */
+  xp: number;
   streak: Streak;
   /** 分形态统计，key 为 FormId */
   forms: Record<string, Counter>;
@@ -125,6 +194,7 @@ export function createDefaultProgress(): UserProgress {
     correctAnswers: 0,
     totalSessions: 0,
     totalElapsedMs: 0,
+    xp: 0,
     streak: { current: 0, longest: 0, lastStudyDate: null },
     forms: {},
     verbs: {},
@@ -177,25 +247,13 @@ export function sanitizeProgress(raw: unknown): UserProgress | null {
 
   const streakRaw = isRecord(raw.streak) ? raw.streak : {};
   const prefsRaw = isRecord(raw.preferences) ? raw.preferences : {};
-  const profileRaw = isRecord(raw.profile) ? raw.profile : {};
   const recentResults = Array.isArray(raw.recentResults)
     ? raw.recentResults.filter(isRecentResult).slice(0, MAX_RECENT_RESULTS)
     : [];
 
   return {
     version: PROGRESS_VERSION,
-    profile: {
-      nickname:
-        typeof profileRaw.nickname === "string"
-          ? profileRaw.nickname.slice(0, 24)
-          : "学习者",
-      avatar:
-        typeof profileRaw.avatar === "string" &&
-        profileRaw.avatar.length > 0 &&
-        profileRaw.avatar.length <= MAX_AVATAR_LENGTH
-          ? profileRaw.avatar
-          : undefined,
-    },
+    profile: sanitizeProfile(raw.profile),
     preferences: {
       showFurigana:
         typeof prefsRaw.showFurigana === "boolean"
@@ -218,6 +276,7 @@ export function sanitizeProgress(raw: unknown): UserProgress | null {
     correctAnswers: num(raw.correctAnswers),
     totalSessions: num(raw.totalSessions),
     totalElapsedMs: num(raw.totalElapsedMs),
+    xp: Math.floor(num(raw.xp)),
     streak: {
       current: num(streakRaw.current),
       longest: num(streakRaw.longest),

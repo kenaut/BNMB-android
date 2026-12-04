@@ -7,6 +7,7 @@ import { createQuestions, type Question } from "../quiz/quiz";
 import { recordCheckin } from "../storage/checkins";
 import { recordDeviceContribution } from "../storage/deviceStats";
 import { loadProgress, saveProgress } from "../storage/persistence";
+import { addWrongEntry } from "../storage/wrongbook";
 import { resolveQuestionForms } from "./mastery";
 import { applySessionResult } from "./progressUpdate";
 import { toLocalDate } from "./streak";
@@ -123,7 +124,9 @@ export function useTrainingSession(): TrainingSession {
     elapsedMs: getElapsedMs(state, now),
     start: (total = DEFAULT_QUESTION_COUNT, forms?: ConjugatableFormId[], levels?: VerbLevel[]) =>
       begin(total, forms, levels),
-    answer: (isCorrect) =>
+    answer: (isCorrect) => {
+      // 答错自动收录到错题本（按动词 × 形态 × 方向去重）
+      if (!isCorrect && currentQuestion) addWrongEntry(currentQuestion);
       dispatch({
         type: "answer",
         isCorrect,
@@ -131,7 +134,8 @@ export function useTrainingSession(): TrainingSession {
         record: currentQuestion
           ? { verbId: currentQuestion.verb.id, form: currentQuestion.form }
           : undefined,
-      }),
+      });
+    },
     next: () => dispatch({ type: "continue" }),
     restart: () =>
       begin(totalRef.current, formsRef.current ?? undefined, levelsRef.current ?? undefined),

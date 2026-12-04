@@ -1,4 +1,5 @@
 /** 云同步数据结构（与 worker/src/sync/types.ts 保持一致） */
+import type { Profile } from "../storage/progress";
 
 export interface Counter {
   attempts: number;
@@ -6,7 +7,7 @@ export interface Counter {
 }
 
 export interface SettingsData {
-  profile: { nickname: string; avatar?: string };
+  profile: Profile;
   preferences: {
     showFurigana: boolean;
     showFormLabel: boolean;
@@ -29,6 +30,8 @@ export interface StatsData {
   correctAnswers: number;
   totalSessions: number;
   totalElapsedMs: number;
+  /** 累计 XP */
+  xp: number;
   streak: StreakData;
   updatedAt: number;
 }
@@ -43,6 +46,18 @@ export interface RecentResult {
   elapsedMs: number;
 }
 
+/** 错题本条目（与本地 WrongEntry 字段一致，id 为去重键） */
+export interface WrongBookEntry {
+  id: string;
+  verbId: string;
+  /** 出题形态（反向题是题面给出的活用形） */
+  form: string;
+  direction: "forward" | "reverse";
+  kind: "input" | "choice";
+  wrongCount: number;
+  lastWrongAt: number;
+}
+
 export interface SyncSnapshot {
   version: 1;
   settings: { data: SettingsData; updatedAt: number };
@@ -51,6 +66,12 @@ export interface SyncSnapshot {
   verbs: Record<string, Counter>;
   checkins: string[];
   recentResults: RecentResult[];
+  /** 错题本有效条目 */
+  wrongBook: WrongBookEntry[];
+  /** 删除墓碑：错题 key → 删除时间，用于跨设备同步删除 */
+  wrongBookDeleted: Record<string, number>;
 }
 
 export const MAX_RECENT_RESULTS = 50;
+export const MAX_WRONG_BOOK = 500;
+export const MAX_WRONG_BOOK_DELETED = 1000;

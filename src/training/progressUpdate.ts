@@ -1,6 +1,7 @@
 import { MAX_RECENT_RESULTS, type Counter, type UserProgress } from "../storage/progress";
 import type { SessionResult } from "./session";
 import { toLocalDate, toLocalDateTime, updateStreak } from "./streak";
+import { xpForSession } from "./xp";
 
 /**
  * 把一局的 SessionResult 汇总进 UserProgress（纯函数，返回新对象）。
@@ -31,6 +32,7 @@ export function applySessionResult(progress: UserProgress, result: SessionResult
     correctAnswers: progress.correctAnswers + result.correct,
     totalSessions: progress.totalSessions + 1,
     totalElapsedMs: progress.totalElapsedMs + result.durationMs,
+    xp: progress.xp + xpForSession(result),
     streak: updateStreak(progress.streak, toLocalDate(result.endedAt)),
     forms,
     verbs,

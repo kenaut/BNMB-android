@@ -92,6 +92,96 @@ export function deleteAccount(password: string): Promise<{ ok: boolean }> {
   return request("/api/auth/account", { method: "DELETE", body: JSON.stringify({ password }) });
 }
 
+/** 社交列表中的公开资料（不含敏感字段） */
+export interface PublicUser {
+  id: string;
+  username: string;
+  nickname: string;
+  gender?: string;
+  country?: string;
+  region?: string;
+  jlpt?: string;
+  avatar?: string;
+  totalQuestions: number;
+  correctAnswers: number;
+  totalSessions: number;
+  /** 累计 XP，用于公开显示与排行榜 */
+  xp: number;
+  /** 正确率（0~100 的整数） */
+  accuracy: number;
+  /** 连续学习天数 */
+  streak: { current: number; longest: number };
+  /** 账号注册时间（秒级时间戳） */
+  joinedAt: number;
+  isFollowing: boolean;
+  isFollower: boolean;
+  /** 互相关注即为好友 */
+  isFriend: boolean;
+  followedAt?: number;
+  /** 联系方式仅互关好友可见 */
+  contact?: { platform: string; id: string };
+}
+
+export type FollowListType = "following" | "followers" | "friends";
+
+export interface FollowListResult {
+  users: PublicUser[];
+  followingCount: number;
+  followerCount: number;
+  friendCount: number;
+}
+
+export interface FollowActionResult {
+  ok: boolean;
+  isFollowing: boolean;
+  isFollower: boolean;
+  isFriend: boolean;
+}
+
+/** 按用户名或昵称搜索用户 */
+export function searchUsers(query: string): Promise<{ users: PublicUser[] }> {
+  return request(`/api/users/search?q=${encodeURIComponent(query)}`);
+}
+
+/** 我的关注 / 粉丝 / 好友（互关）列表 */
+export function getFollows(type: FollowListType): Promise<FollowListResult> {
+  return request(`/api/follows?type=${type}`);
+}
+
+export function followUser(userId: string): Promise<FollowActionResult> {
+  return request(`/api/follows/${encodeURIComponent(userId)}`, { method: "POST" });
+}
+
+export function unfollowUser(userId: string): Promise<FollowActionResult> {
+  return request(`/api/follows/${encodeURIComponent(userId)}`, { method: "DELETE" });
+}
+
+export type LeaderboardType = "xp" | "streak";
+
+export interface LeaderboardUser extends PublicUser {
+  rank: number;
+}
+
+export interface PublicProfile extends PublicUser {
+  isSelf: boolean;
+  followingCount: number;
+  followerCount: number;
+  friendCount: number;
+}
+
+/** 排行榜：全部云端用户，按 XP 或连胜排序 */
+export function getLeaderboard(type: LeaderboardType): Promise<{
+  type: LeaderboardType;
+  users: LeaderboardUser[];
+}> {
+  return request(`/api/leaderboard?type=${type}`);
+}
+
+/** 查看他人（或自己）的公开个人主页 */
+export function getPublicUser(userId: string): Promise<{ user: PublicProfile }> {
+  return request(`/api/users/${encodeURIComponent(userId)}`);
+}
+
 export interface SyncGetResult {
   snapshot: SyncSnapshot;
   serverTime: number;

@@ -9,7 +9,6 @@
  */
 
 export type TtsProviderId =
-  | "android"
   | "openai"
   | "siliconflow"
   | "deepinfra"
@@ -17,7 +16,8 @@ export type TtsProviderId =
   | "groq"
   | "elevenlabs"
   | "minimax"
-  | "qwen";
+  | "qwen"
+  | "android";
 
 export interface TtsProviderPreset {
   id: TtsProviderId;

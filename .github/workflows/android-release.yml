@@ -100,7 +100,9 @@ jobs:
 
           mkdir -p dist
           APK_NAME="BNMB_android-v${VERSION}.apk"
+          MIGRATE_APK="BNMB_android-v0.3.0-migrate.apk"
           cp "$APK" "dist/$APK_NAME"
+          cp "apks/$MIGRATE_APK" "dist/$MIGRATE_APK"
 
           SHA256=$(sha256sum "dist/$APK_NAME" | cut -d' ' -f1)
           SIZE=$(stat -c%s "dist/$APK_NAME")
@@ -114,7 +116,7 @@ jobs:
             "size": $SIZE
           }
           JSON
-          (cd dist && sha256sum "$APK_NAME" > SHA256SUMS)
+          (cd dist && sha256sum "$APK_NAME" "$MIGRATE_APK" > SHA256SUMS)
 
           echo "版本 $VERSION / versionCode $VERSION_CODE / $SIZE 字节"
 

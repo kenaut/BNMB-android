@@ -4,6 +4,7 @@ import type { VerbLevel } from "../domain/types";
 import { filterVerbsByLevels } from "../data/verbs";
 import { createQuestion, type Question } from "../quiz/quiz";
 import { loadProgress } from "../storage/persistence";
+import { addWrongEntry } from "../storage/wrongbook";
 import { resolveQuestionForms } from "../training/mastery";
 import QuestionCard from "./QuestionCard";
 
@@ -56,6 +57,10 @@ export default function Quiz({ forms, levels, onBack }: QuizProps) {
       <QuestionCard
         key={`${question.verb.id}-${question.form}-${question.direction}-${question.kind}`}
         question={question}
+        onAnswered={(ok) => {
+          // 自由练习中答错的题同样收录到错题本
+          if (!ok) addWrongEntry(question);
+        }}
         onContinue={() => setQuestion(nextQuestion(forms, levels))}
       />
     </div>

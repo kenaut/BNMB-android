@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AUTH_FORM_ERROR_TEXT, validateAuthForm, type AuthFormInput } from "./authGate";
 
 function input(overrides: Partial<AuthFormInput> = {}): AuthFormInput {
@@ -39,6 +39,27 @@ describe("登录 / 注册协议门禁", () => {
 
   it("登录不校验确认密码", () => {
     expect(validateAuthForm(input({ mode: "login", confirm: "" }))).toBeNull();
+  });
+
+  it("注册用户名含敏感词时拦截（词库来自环境变量）", async () => {
+    vi.stubEnv("VITE_SENSITIVE_WORDS", "badword,测试词");
+    vi.resetModules();
+    const mod = await import("./authGate");
+    expect(mod.validateAuthForm(input({ mode: "register", username: "badword_user" }))).toBe(
+      "username_blocked",
+    );
+    expect(mod.validateAuthForm(input({ mode: "register", username: "测试词玩家" }))).toBe(
+      "username_blocked",
+    );
+    vi.unstubAllEnvs();
+  });
+
+  it("登录不校验既有用户名的敏感词（历史账号仍可登录）", async () => {
+    vi.stubEnv("VITE_SENSITIVE_WORDS", "badword,测试词");
+    vi.resetModules();
+    const mod = await import("./authGate");
+    expect(mod.validateAuthForm(input({ mode: "login", username: "badword_user" }))).toBeNull();
+    vi.unstubAllEnvs();
   });
 
   it("每种拦截原因都有明确提示文案", () => {

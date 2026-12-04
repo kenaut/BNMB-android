@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { playSound } from "../audio/sound";
 import AccountSettings from "./AccountSettings";
+import ProfilePage from "./ProfilePage";
 import { loadProgress, saveProgress, SETTINGS_APPLIED_EVENT } from "../storage/persistence";
 import type { PracticeMode, Preferences, ThemeMode } from "../storage/progress";
 import { THEME_LABELS, THEME_MODES } from "../theme/theme";
@@ -329,7 +330,7 @@ export default function SettingsScreen({
   onThemeChange,
   onOpenUpdate,
 }: SettingsScreenProps) {
-  const [page, setPage] = useState<"main" | "appearance" | "volume" | "tts">("main");
+  const [page, setPage] = useState<"main" | "appearance" | "volume" | "tts" | "about">("main");
   const [mode, setMode] = useState<PracticeMode | undefined>(
     () => loadProgress().practiceMode,
   );
@@ -484,6 +485,28 @@ export default function SettingsScreen({
     setTts(DEFAULT_TTS_CONFIG);
     setTtsMessage(null);
   };
+
+  if (page === "about") {
+    return (
+      <div style={{ display: "grid", gap: 16 }}>
+        <BackToSettings onClick={() => setPage("main")} />
+        <section
+          style={{
+            backgroundColor: "var(--surface)",
+            border: "1px solid var(--border)",
+            borderRadius: 8,
+            padding: 24,
+          }}
+        >
+          <h2 style={{ margin: "0 0 4px", fontSize: 20 }}>关于我</h2>
+          <p style={{ margin: 0, fontSize: 14, color: "var(--text-secondary)" }}>
+            账号身份、个人资料与学习统计；资料会随云端账号同步到其他设备。
+          </p>
+        </section>
+        <ProfilePage />
+      </div>
+    );
+  }
 
   if (page === "appearance") {
     return (
@@ -832,6 +855,42 @@ export default function SettingsScreen({
   return (
     <div style={{ display: "grid", gap: 16 }}>
       <AccountSettings />
+
+      <section
+        style={{
+          backgroundColor: "var(--surface)",
+          border: "1px solid var(--border)",
+          borderRadius: 8,
+          padding: 24,
+        }}
+      >
+        <h2 style={{ margin: "0 0 4px", fontSize: 20 }}>关于我</h2>
+        <p style={{ margin: "0 0 16px", fontSize: 14, color: "var(--text-secondary)" }}>
+          昵称、头像、性别、地区、JLPT 等级、联系方式与学习统计。
+        </p>
+        <button
+          onClick={() => setPage("about")}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            width: "100%",
+            textAlign: "left",
+            cursor: "pointer",
+            backgroundColor: "var(--surface)",
+            border: "1px solid var(--border)",
+            borderRadius: 8,
+            padding: "14px 18px",
+            color: "var(--text)",
+            fontSize: 15,
+          }}
+        >
+          <span>个人资料与统计</span>
+          <span style={{ color: "var(--text-secondary)" }}>
+            {loadProgress().profile.nickname} ›
+          </span>
+        </button>
+      </section>
 
       <section
         style={{

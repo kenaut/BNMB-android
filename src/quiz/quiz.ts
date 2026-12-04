@@ -237,6 +237,26 @@ export function createQuestions(
 }
 
 /**
+ * 按错题本存储的标识重建题目（错题复习用）。
+ * 动词不存在或形态非法时返回 null，调用方跳过该条即可。
+ */
+export function createQuestionFromEntry(
+  entry: {
+    verbId: string;
+    form: FormId;
+    direction: QuestionDirection;
+    kind: QuestionKind;
+  },
+  pool: Verb[] = verbs,
+  rng: () => number = Math.random,
+): Question | null {
+  if (entry.form === "dictionary") return null;
+  const verb = pool.find((v) => v.id === entry.verbId);
+  if (!verb) return null;
+  return buildQuestion(verb, entry.form, entry.direction, entry.kind, pool, rng);
+}
+
+/**
  * 判分：汉字作答或假名作答都算对（忽略首尾与中间空白）。
  * 例如 て形「来て」答「きて」也正确。
  */

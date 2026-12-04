@@ -7,8 +7,8 @@
 | 项目 | 值 |
 | --- | --- |
 | applicationId | `com.kenaut.bnmb`（不可更改，否则会被视为新应用） |
-| versionCode | 9 |
-| versionName | 0.6.0 |
+| versionCode | 10 |
+| versionName | 0.7.0 |
 | 签名别名 | `bnmb` |
 | 证书 SHA-256 | `f74f26481a5d7756345b12b0658542a3d817a0fec843a850b6aff343140d03b3` |
 | 数据存储 | WebView `localStorage`，key 为 `bnmb-progress`，位于应用私有目录 |
@@ -87,6 +87,30 @@ BNMB_KEY_PASSWORD='***' \
 
 产物路径：`android/app/build/outputs/apk/release/BNMB_android-v<versionName>.apk`（构建输出已按模板命名）
 
+### 本机构建环境与正式版参数快照
+
+本机系统默认 `java` 是 JRE（无 javac），必须显式指定 JDK 21，并使用仓库内的 Gradle 用户目录：
+
+```bash
+cd android
+JAVA_HOME=/home/web/.local/jdk/jdk-21.0.13+9 \
+GRADLE_USER_HOME=/home/web/repos/BNMB-android/.gradle-home \
+./gradlew assembleRelease
+```
+
+当前正式版（v0.7.0）构建参数，改动构建配置前请对照：
+
+| 项 | 值 |
+| --- | --- |
+| applicationId | `com.kenaut.bnmb` |
+| versionCode | 10 |
+| versionName | 0.7.0 |
+| 产物名 | `BNMB_android-v0.7.0.apk` |
+| 签名证书 SHA-256 | `f74f26481a5d7756345b12b0658542a3d817a0fec843a850b6aff343140d03b3` |
+
+Beta 测试包由独立的 `beta` buildType 生成（包名加 `.beta` 后缀、应用名加 Beta 后缀、版本号独立于正式版），不影响上述正式版参数。构建配置快照备份在 `release/build-snapshot/`（`build.gradle.kts.bak`、`AndroidManifest.xml.bak`，不入库）。
+
+
 ## 5. 验证签名
 
 ```bash
@@ -107,7 +131,7 @@ APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
 
 1. `applicationId` 永久保持 `com.kenaut.bnmb`
 2. 始终使用同一份 `bnmb-release.jks` 签名
-3. 每次发版 `versionCode` 必须严格递增（当前为 5）
+3. 每次发版 `versionCode` 必须严格递增（当前为 10）
 
 同时满足以上三点，新 APK 才能直接覆盖安装旧版本，并保留 `localStorage` 中的学习数据。
 
@@ -145,9 +169,9 @@ base64 -w0 android/keystore/bnmb-release.jks > keystore.b64
 # 将 keystore.b64 的内容粘贴到 BNMB_KEYSTORE_BASE64
 ```
 
-工作流会依次执行：安装依赖 → 单元测试 → 构建 Web 资源 → 解码密钥 → `assembleRelease` → 校验签名 → 打包 `BNMB_android-v<版本>.apk` / `latest.json` / `SHA256SUMS` → 上传构建产物。密钥仅在运行器临时目录生成，构建结束后随运行器销毁。
+工作流会依次执行：安装依赖 → 单元测试 → 构建 Web 资源 → 解码密钥 → `assembleRelease` → 校验签名 → 打包 `BNMB_android-v<版本>.apk` / `BNMB_android-v0.3.0-migrate.apk` / `latest.json` / `SHA256SUMS` → 上传构建产物。密钥仅在运行器临时目录生成，构建结束后随运行器销毁。
 
-推送 `v*` 标签时，工作流会额外用 `softprops/action-gh-release` 自动创建 GitHub 发行版，附件即上面三个文件，说明由 GitHub 依据提交历史自动生成（发布后可在网页上编辑）。手动触发（`workflow_dispatch`）不创建发行版。
+推送 `v*` 标签时，工作流会额外用 `softprops/action-gh-release` 自动创建 GitHub 发行版，附件即上面四类文件，说明由 GitHub 依据提交历史自动生成（发布后可在网页上编辑）。手动触发（`workflow_dispatch`）不创建发行版。
 
 因此标准发版只需三步：改版本号并提交 → 打标签推送 → 等 Actions 完成。
 
@@ -156,7 +180,7 @@ git tag v0.3.3
 git push origin v0.3.3
 ```
 
-> 自动发布只覆盖 GitHub；Gitee 仍需手动创建发行版并上传同样三个附件（见第 10 节）。
+> 自动发布只覆盖 GitHub；Gitee 仍需手动创建发行版并上传同样四类附件（见第 10 节）。
 
 ## 9. 发版检查清单
 
@@ -167,7 +191,7 @@ git push origin v0.3.3
 - [ ] 核对证书 SHA-256、versionCode、非 debuggable
 - [ ] 在旧版本设备上实测覆盖安装，确认学习数据保留
 - [ ] 备份 JKS 与密码，确认未被 `git status` 跟踪
-- [ ] 在 GitHub 与 Gitee 同时发布正式版（不勾「预发行版」），附件含 APK，更新日志写入发行版说明
+- [ ] 在 GitHub 与 Gitee 同时发布正式版（不勾「预发行版」），附件包含正式 APK、旧版迁移包、latest.json、SHA256SUMS，更新日志写入发行版说明
 - [ ] 用旧版本客户端实测能检查到新版本并完成安装
 
 ## 10. 版本更新检查与镜像源

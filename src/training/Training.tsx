@@ -8,6 +8,10 @@ import Quiz from "../components/Quiz";
 import ResultScreen from "../components/ResultScreen";
 import StatsScreen from "../components/StatsScreen";
 import TrainingScreen from "../components/TrainingScreen";
+import WrongBook from "../components/WrongBook";
+import WrongPractice from "../components/WrongPractice";
+import { createQuestionFromEntry, type Question } from "../quiz/quiz";
+import type { WrongEntry } from "../storage/wrongbook";
 import { getResult } from "./session";
 import { useTrainingSession } from "./useTrainingSession";
 
@@ -22,6 +26,22 @@ export default function Training() {
     forms: ConjugatableFormId[];
     levels: VerbLevel[];
   } | null>(null);
+  // 错题练习：从错题本选中的条目重建题目后按顺序练习
+  const [wrongPractice, setWrongPractice] = useState<Question[] | null>(null);
+
+  const startWrongPractice = (entries: WrongEntry[]) => {
+    const questions = entries
+      .map((entry) => createQuestionFromEntry(entry))
+      .filter((q): q is Question => q !== null);
+    if (questions.length === 0) return;
+    setWrongPractice(questions);
+  };
+
+  if (wrongPractice !== null) {
+    return (
+      <WrongPractice questions={wrongPractice} onBack={() => setWrongPractice(null)} />
+    );
+  }
 
   if (freeScope !== null) {
     return (
@@ -48,7 +68,12 @@ export default function Training() {
     case "finished": {
       const result = getResult(session.state);
       return result ? (
-        <ResultScreen result={result} onRestart={session.restart} onHome={session.home} />
+        <ResultScreen
+          result={result}
+          questions={session.questions}
+          onRestart={session.restart}
+          onHome={session.home}
+        />
       ) : null;
     }
     case "idle":
@@ -64,6 +89,7 @@ export default function Training() {
             onCustomStart={(forms, levels) => session.start(session.state.total, forms, levels)}
             onCustomPractice={(forms, levels) => setFreeScope({ forms, levels })}
           />
+          <WrongBook onPractice={startWrongPractice} />
           <StatsScreen />
         </div>
       );

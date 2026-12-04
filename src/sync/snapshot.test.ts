@@ -13,6 +13,7 @@ function deviceFromProgress(p: UserProgress): DeviceStats {
     correctAnswers: p.correctAnswers,
     totalSessions: p.totalSessions,
     totalElapsedMs: p.totalElapsedMs,
+    xp: p.xp,
     forms: p.forms,
     verbs: p.verbs,
   };
@@ -23,6 +24,7 @@ const emptyDevice: DeviceStats = {
   correctAnswers: 0,
   totalSessions: 0,
   totalElapsedMs: 0,
+  xp: 0,
   forms: {},
   verbs: {},
 };
@@ -35,6 +37,7 @@ describe("buildSnapshot", () => {
       correctAnswers: 8,
       totalSessions: 2,
       totalElapsedMs: 30_000,
+      xp: 155,
       forms: { "te-form": { attempts: 10, correct: 8 } },
       verbs: { "v-1": { attempts: 4, correct: 3 } },
     };
@@ -43,6 +46,7 @@ describe("buildSnapshot", () => {
     expect(snapshot.settings.updatedAt).toBe(123);
     expect(snapshot.stats.totalQuestions).toBe(10);
     expect(snapshot.stats.totalSessions).toBe(2);
+    expect(snapshot.stats.xp).toBe(155);
     expect(snapshot.forms["te-form"]).toEqual({ attempts: 10, correct: 8 });
     expect(snapshot.verbs["v-1"]).toEqual({ attempts: 4, correct: 3 });
   });
@@ -50,6 +54,26 @@ describe("buildSnapshot", () => {
   it("不包含 TTS 等敏感字段", () => {
     const snapshot = buildSnapshot(progress(), emptyDevice, [], 0, 0);
     expect(JSON.stringify(snapshot)).not.toMatch(/apiKey|tts|token|password/i);
+  });
+
+  it("错题本条目与删除墓碑随快照上传", () => {
+    const snapshot = buildSnapshot(progress(), emptyDevice, [], 0, 0, {
+      entries: [
+        {
+          id: "taberu|te|forward",
+          verbId: "taberu",
+          form: "te",
+          direction: "forward",
+          kind: "input",
+          wrongCount: 2,
+          lastWrongAt: 1000,
+        },
+      ],
+      deleted: { "taberu|nai|forward": 2000 },
+    });
+    expect(snapshot.wrongBook).toHaveLength(1);
+    expect(snapshot.wrongBook[0].verbId).toBe("taberu");
+    expect(snapshot.wrongBookDeleted["taberu|nai|forward"]).toBe(2000);
   });
 
   it("签到去重并排序，最近成绩带稳定 ID", () => {
@@ -91,6 +115,7 @@ describe("applySnapshotToProgress", () => {
       correctAnswers: 10,
       totalSessions: 2,
       totalElapsedMs: 45_000,
+      xp: 250,
       streak: { current: 3, longest: 5, lastStudyDate: "2026-11-20" },
       forms: { "te-form": { attempts: 6, correct: 5 } },
       verbs: { "v-1": { attempts: 3, correct: 3 } },
@@ -102,6 +127,7 @@ describe("applySnapshotToProgress", () => {
       soundVolume: 0.3,
     });
     const snapshot = buildSnapshot(original, deviceFromProgress(original), ["2026-11-20"], 1, 1);
+    expect(snapshot.stats.xp).toBe(250);
     expect(applySnapshotToProgress(snapshot, original)).toEqual(original);
   });
 

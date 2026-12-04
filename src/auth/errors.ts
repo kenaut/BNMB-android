@@ -3,6 +3,7 @@ import { ApiError } from "../api/client";
 
 export const AUTH_ERROR_TEXT: Record<string, string> = {
   username_invalid: "用户名需为 3–32 位字母、数字、下划线或中文。",
+  username_blocked: "用户名包含不适宜的词，请更换。",
   password_invalid: "密码长度需为 8–128 位。",
   username_taken: "该用户名已被注册，换一个试试。",
   invalid_credentials: "用户名或密码不正确。",

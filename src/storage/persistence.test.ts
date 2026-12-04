@@ -6,12 +6,14 @@ import {
   parseImport,
   saveProgress,
   clearProgress,
+  serializeProgress,
   STORAGE_KEY,
   type StorageLike,
 } from "./persistence";
 import {
   createDefaultProgress,
   MAX_AVATAR_LENGTH,
+  MAX_REGION_LENGTH,
   PROGRESS_VERSION,
   type PracticeMode,
   type UserProgress,
@@ -268,6 +270,52 @@ describe("profile.avatar 持久化", () => {
   });
 });
 
+describe("profile 扩展字段持久化", () => {
+  it("性别 / 地区 / JLPT / 联系方式保存读回", () => {
+    const s = fakeStorage();
+    const profile = {
+      nickname: "小明",
+      gender: "female" as const,
+      country: "CN",
+      region: "海南",
+      jlpt: "N2" as const,
+      contact: { platform: "Discord", id: "xiaoming#1" },
+    };
+    saveProgress({ ...sampleProgress(), profile }, s);
+    expect(loadProgress(s).profile).toEqual(profile);
+  });
+
+  it("非法枚举值被丢弃（gender / country / jlpt）", () => {
+    const s = fakeStorage({
+      [STORAGE_KEY]: JSON.stringify({
+        version: PROGRESS_VERSION,
+        profile: { nickname: "小明", gender: "alien", country: "cn", jlpt: "N9" },
+      }),
+    });
+    const p = loadProgress(s).profile;
+    expect(p.gender).toBeUndefined();
+    expect(p.country).toBeUndefined();
+    expect(p.jlpt).toBeUndefined();
+  });
+
+  it("行政区超长截断，联系方式缺字段时整体丢弃", () => {
+    const s = fakeStorage({
+      [STORAGE_KEY]: JSON.stringify({
+        version: PROGRESS_VERSION,
+        profile: {
+          nickname: "小明",
+          country: "OTHER",
+          region: "x".repeat(60),
+          contact: { platform: "Discord", id: "   " },
+        },
+      }),
+    });
+    const p = loadProgress(s).profile;
+    expect(p.region).toHaveLength(MAX_REGION_LENGTH);
+    expect(p.contact).toBeUndefined();
+  });
+});
+
 describe("parseImport", () => {
   it("合法备份导入成功并补全字段", () => {
     const r = parseImport(JSON.stringify({ version: PROGRESS_VERSION, totalSessions: 5 }));
@@ -288,6 +336,49 @@ describe("parseImport", () => {
     const r = parseImport(JSON.stringify({ version: 2 }));
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error).toMatch(/版本不兼容/);
+  });
+});
+
+describe("错题本备份", () => {
+  const wrongBook = {
+    entries: [
+      {
+        id: "taberu|te|forward",
+        verbId: "taberu",
+        form: "te" as const,
+        direction: "forward" as const,
+        kind: "input" as const,
+        wrongCount: 2,
+        lastWrongAt: 1000,
+      },
+    ],
+    deleted: { "taberu|nai|forward": 2000 },
+  };
+
+  it("导出包含错题条目与删除墓碑", () => {
+    const raw = JSON.parse(serializeProgress(sampleProgress(), wrongBook));
+    expect(raw.wrongBook).toHaveLength(1);
+    expect(raw.wrongBook[0].verbId).toBe("taberu");
+    expect(raw.wrongBookDeleted["taberu|nai|forward"]).toBe(2000);
+    // 学习进度字段仍完整保留
+    expect(raw.totalQuestions).toBe(10);
+  });
+
+  it("导入能取回错题本原始字段", () => {
+    const text = serializeProgress(sampleProgress(), wrongBook);
+    const result = parseImport(text);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.progress.totalQuestions).toBe(10);
+      expect(result.wrongBook?.entries).toHaveLength(1);
+      expect(result.wrongBook?.deleted).toEqual({ "taberu|nai|forward": 2000 });
+    }
+  });
+
+  it("旧备份没有错题字段时不覆盖本机错题", () => {
+    const result = parseImport(JSON.stringify({ version: PROGRESS_VERSION }));
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.wrongBook).toBeUndefined();
   });
 });
 

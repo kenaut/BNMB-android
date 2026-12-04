@@ -28,6 +28,11 @@ import {
   saveSyncMeta,
   SETTINGS_APPLIED_EVENT,
 } from "../storage/persistence";
+import {
+  loadWrongBook,
+  replaceWrongBook,
+  sanitizeWrongBook,
+} from "../storage/wrongbook";
 import { applyTheme } from "../theme/theme";
 import { decideAccountAction } from "./account";
 import {
@@ -119,6 +124,9 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         silent: true,
       });
       saveCheckins(snapshot.checkins);
+      // 云端错题本覆盖本机（服务端已完成并集合并，silent 避免同步循环）
+      const wrongBook = sanitizeWrongBook(snapshot.wrongBook, snapshot.wrongBookDeleted);
+      replaceWrongBook(wrongBook.entries, wrongBook.deleted, undefined, { silent: true });
       const meta = loadSyncMeta();
       saveSyncMeta({
         settingsUpdatedAt: snapshot.settings.updatedAt,
@@ -195,7 +203,14 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         ownerUsername: usernameRef.current,
       });
 
-      const local = buildSnapshot(progress, device, checkins, meta.settingsUpdatedAt, Date.now());
+      const local = buildSnapshot(
+        progress,
+        device,
+        checkins,
+        meta.settingsUpdatedAt,
+        Date.now(),
+        loadWrongBook(),
+      );
       const uploaded = await putSync(local, deviceId);
       applySyncedSnapshot(uploaded.snapshot, currentUid, usernameRef.current);
 
@@ -342,6 +357,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
           collectCheckins(progress),
           Date.now(),
           Date.now(),
+          loadWrongBook(),
         );
         const replaced = await putSync(snapshot, deviceId, "replace");
         saveDeviceStats(aggregate);

@@ -60,6 +60,7 @@ describe("设备贡献值", () => {
     expect(stats.correctAnswers).toBe(7);
     expect(stats.totalSessions).toBe(2);
     expect(stats.totalElapsedMs).toBe(24_000);
+    expect(stats.xp).toBe(120);
     expect(stats.forms["te-form"]).toEqual({ attempts: 4, correct: 4 });
     expect(stats.forms["ta-form"]).toEqual({ attempts: 4, correct: 3 });
     expect(stats.verbs["v-1"]).toEqual({ attempts: 6, correct: 6 });
@@ -73,6 +74,7 @@ describe("设备贡献值", () => {
       correctAnswers: 8,
       totalSessions: 1,
       totalElapsedMs: 30_000,
+      xp: 100,
       forms: { "te-form": { attempts: 10, correct: 8 } },
       verbs: { "v-1": { attempts: 10, correct: 8 } },
     };
@@ -82,6 +84,7 @@ describe("设备贡献值", () => {
       correctAnswers: 4,
       totalSessions: 1,
       totalElapsedMs: 15_000,
+      xp: 50,
       forms: { "te-form": { attempts: 3, correct: 2 }, "ta-form": { attempts: 2, correct: 2 } },
       verbs: { "v-2": { attempts: 5, correct: 4 } },
     };
@@ -90,6 +93,7 @@ describe("设备贡献值", () => {
     expect(sum.correctAnswers).toBe(12);
     expect(sum.totalSessions).toBe(2);
     expect(sum.totalElapsedMs).toBe(45_000);
+    expect(sum.xp).toBe(150);
     expect(sum.forms["te-form"]).toEqual({ attempts: 13, correct: 10 });
     expect(sum.forms["ta-form"]).toEqual({ attempts: 2, correct: 2 });
     expect(sum.verbs["v-1"]).toEqual({ attempts: 10, correct: 8 });

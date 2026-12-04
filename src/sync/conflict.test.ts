@@ -27,11 +27,13 @@ function cloud(overrides: Partial<SyncSnapshot> = {}): SyncSnapshot {
       },
       updatedAt: 0,
     },
-    stats: { totalQuestions: 0, correctAnswers: 0, totalSessions: 0, totalElapsedMs: 0, streak: { current: 0, longest: 0, lastStudyDate: null }, updatedAt: 0 },
+    stats: { totalQuestions: 0, correctAnswers: 0, totalSessions: 0, totalElapsedMs: 0, xp: 0, streak: { current: 0, longest: 0, lastStudyDate: null }, updatedAt: 0 },
     forms: {},
     verbs: {},
     checkins: [],
     recentResults: [],
+    wrongBook: [],
+    wrongBookDeleted: {},
     ...overrides,
   };
 }
@@ -54,6 +56,7 @@ const cloudWithData = cloud({
     correctAnswers: 15,
     totalSessions: 3,
     totalElapsedMs: 9000,
+    xp: 340,
     streak: { current: 2, longest: 2, lastStudyDate: "2026-11-02" },
     updatedAt: 1,
   },

@@ -47,6 +47,7 @@ describe("applySessionResult", () => {
     expect(p.correctAnswers).toBe(2);
     expect(p.totalSessions).toBe(2);
     expect(p.totalElapsedMs).toBe(120_000);
+    expect(p.xp).toBe(70);
     expect(p.forms.te).toEqual({ attempts: 2, correct: 1 });
     expect(p.forms.masu).toEqual({ attempts: 1, correct: 1 });
     expect(p.verbs.taberu).toEqual({ attempts: 2, correct: 2 });

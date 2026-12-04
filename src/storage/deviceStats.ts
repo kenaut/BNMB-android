@@ -4,6 +4,7 @@
  * 因此多设备并发练习不会互相覆盖，重复上传也不会重复计数。
  */
 import type { SessionResult } from "../training/session";
+import { xpForSession } from "../training/xp";
 import { getSafeStorage, type StorageLike } from "./persistence";
 import type { Counter, UserProgress } from "./progress";
 
@@ -16,6 +17,8 @@ export interface DeviceStats {
   correctAnswers: number;
   totalSessions: number;
   totalElapsedMs: number;
+  /** 本设备累计贡献的 XP */
+  xp: number;
   forms: Record<string, Counter>;
   verbs: Record<string, Counter>;
 }
@@ -26,6 +29,7 @@ export function emptyDeviceStats(): DeviceStats {
     correctAnswers: 0,
     totalSessions: 0,
     totalElapsedMs: 0,
+    xp: 0,
     forms: {},
     verbs: {},
   };
@@ -67,6 +71,7 @@ export function loadDeviceStats(storage: StorageLike | null = getSafeStorage()):
       correctAnswers: nonNegativeInt(o.correctAnswers),
       totalSessions: nonNegativeInt(o.totalSessions),
       totalElapsedMs: nonNegativeInt(o.totalElapsedMs),
+      xp: nonNegativeInt(o.xp),
       forms: parseCounters(o.forms),
       verbs: parseCounters(o.verbs),
     };
@@ -94,6 +99,7 @@ export function deviceStatsFromProgress(progress: UserProgress): DeviceStats {
     correctAnswers: progress.correctAnswers,
     totalSessions: progress.totalSessions,
     totalElapsedMs: progress.totalElapsedMs,
+    xp: progress.xp,
     forms: Object.fromEntries(Object.entries(progress.forms).map(([k, v]) => [k, { ...v }])),
     verbs: Object.fromEntries(Object.entries(progress.verbs).map(([k, v]) => [k, { ...v }])),
   };
@@ -132,6 +138,7 @@ export function addDeviceStats(a: DeviceStats, b: DeviceStats): DeviceStats {
     correctAnswers: a.correctAnswers + b.correctAnswers,
     totalSessions: a.totalSessions + b.totalSessions,
     totalElapsedMs: a.totalElapsedMs + b.totalElapsedMs,
+    xp: a.xp + b.xp,
     forms,
     verbs,
   };
@@ -163,6 +170,7 @@ export function recordDeviceContribution(
       correctAnswers: stats.correctAnswers + result.correct,
       totalSessions: stats.totalSessions + 1,
       totalElapsedMs: stats.totalElapsedMs + result.durationMs,
+      xp: stats.xp + xpForSession(result),
       forms,
       verbs,
     },

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.res.AssetFileDescriptor;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.Uri;
@@ -32,6 +33,7 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -61,9 +63,13 @@ public class MainActivity extends Activity {
     /** 与网页深色主题 --bg 一致 */
     private static final int DARK_BACKGROUND_COLOR = Color.parseColor("#0d1117");
     private static final String TTS_TAG = "BNMB/Tts";
-    /** 生产 Cloudflare Worker：前端走相对路径 /api，由 fetch shim 经原生转发到这里（服务端到服务端，免 CORS）。 */
+    /**
+     * 生产 API 入口：前端走相对路径 /api，由 fetch shim 经原生转发到这里（服务端到服务端，免 CORS）。
+     * 使用网页端的 Pages 同源代理入口而非 workers.dev——国内设备直连 workers.dev 会被 DNS 污染/阻断，
+     * 而 pages.dev 上的 /api/* 由 Cloudflare 边缘函数内部转发到 Worker，不经过用户网络，国内可访问。
+     */
     private static final String API_WORKER_ORIGIN =
-            "https://bnmb-api.liuhuiquan12022.workers.dev";
+            "https://bnmb-apf.pages.dev";
     private static final String API_TAG = "BNMB/Api";
 
     private WebView webView;
@@ -84,8 +90,6 @@ public class MainActivity extends Activity {
     private volatile String ttsTryingEngine;
     /** 等待用户选择保存位置后再写入的备份内容 */
     private String pendingExportContent;
-    private String cachedVideoPath;
-    private byte[] cachedVideoBytes;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -213,7 +217,7 @@ public class MainActivity extends Activity {
 
         /**
          * fetch shim 把同源 /api/* 请求序列化后交给原生转发到生产 Worker。
-         * 原因：Worker 下发的是 SameSite=Lax Cookie，跨站（appassets → workers.dev）fetch 不会携带，
+         * 原因：Worker 下发的是 SameSite=Lax Cookie，跨站（appassets → 生产 API 域名）fetch 不会携带，
          * 且 WebResourceRequest 不暴露请求体，无法在 shouldInterceptRequest 里转发 POST。
          */
         @JavascriptInterface
@@ -566,62 +570,85 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 以支持 HTTP Range 的方式返回内置视频，保证播放器可以拖动进度 */
+    /** 以支持 HTTP Range 的方式流式返回内置视频，保证播放器可以起播并拖动进度 */
     private WebResourceResponse serveVideo(WebResourceRequest request, String path) {
         String assetPath = path.startsWith("/") ? path.substring(1) : path;
         if (assetPath.startsWith("assets/")) {
             assetPath = assetPath.substring("assets/".length());
         }
 
-        byte[] data;
+        AssetFileDescriptor descriptor;
         try {
-            data = readVideoAsset(assetPath);
+            // 视频在 APK 中保持未压缩，因此可以直接定位并读取指定字节区间
+            descriptor = getAssets().openFd(assetPath);
         } catch (IOException e) {
             return null;
         }
 
-        long total = data.length;
-        long start = 0;
-        long end = total - 1;
-        int status = 200;
-        String reason = "OK";
-        Map<String, String> headers = new HashMap<>();
-        headers.put("Accept-Ranges", "bytes");
-        headers.put("Content-Type", "video/mp4");
+        boolean streamReturned = false;
+        try {
+            long total = descriptor.getLength();
+            if (total <= 0) {
+                return null;
+            }
 
-        String range = findRangeHeader(request);
-        if (range != null && range.startsWith("bytes=")) {
-            String[] parts = range.substring("bytes=".length()).trim().split("-", -1);
-            try {
-                if (parts[0].isEmpty() && parts.length > 1) {
-                    long suffix = Long.parseLong(parts[1]);
-                    start = Math.max(0, total - suffix);
-                } else {
-                    start = Long.parseLong(parts[0]);
-                    if (parts.length > 1 && !parts[1].isEmpty()) {
-                        end = Long.parseLong(parts[1]);
+            long start = 0;
+            long end = total - 1;
+            int status = 200;
+            String reason = "OK";
+            Map<String, String> headers = new HashMap<>();
+            headers.put("Accept-Ranges", "bytes");
+            headers.put("Content-Type", "video/mp4");
+
+            String range = findRangeHeader(request);
+            if (range != null && range.startsWith("bytes=")) {
+                String[] parts = range.substring("bytes=".length()).trim().split("-", -1);
+                try {
+                    if (parts[0].isEmpty() && parts.length > 1) {
+                        long suffix = Long.parseLong(parts[1]);
+                        start = Math.max(0, total - suffix);
+                    } else {
+                        start = Long.parseLong(parts[0]);
+                        if (parts.length > 1 && !parts[1].isEmpty()) {
+                            end = Long.parseLong(parts[1]);
+                        }
                     }
+                    if (start >= total || start > end) {
+                        Map<String, String> invalidHeaders = new HashMap<>();
+                        invalidHeaders.put("Content-Range", "bytes */" + total);
+                        return new WebResourceResponse("video/mp4", null, 416,
+                                "Range Not Satisfiable", invalidHeaders,
+                                new ByteArrayInputStream(new byte[0]));
+                    }
+                    end = Math.min(end, total - 1);
+                    status = 206;
+                    reason = "Partial Content";
+                    headers.put("Content-Range", "bytes " + start + "-" + end + "/" + total);
+                } catch (NumberFormatException ignored) {
+                    start = 0;
+                    end = total - 1;
                 }
-                if (start >= total || start > end) {
-                    Map<String, String> invalidHeaders = new HashMap<>();
-                    invalidHeaders.put("Content-Range", "bytes */" + total);
-                    return new WebResourceResponse("video/mp4", null, 416,
-                            "Range Not Satisfiable", invalidHeaders,
-                            new ByteArrayInputStream(new byte[0]));
+            }
+
+            long contentLength = end - start + 1;
+            headers.put("Content-Length", String.valueOf(contentLength));
+            FileInputStream input = descriptor.createInputStream();
+            input.getChannel().position(descriptor.getStartOffset() + start);
+            WebResourceResponse response = new WebResourceResponse("video/mp4", null,
+                    status, reason, headers, new BoundedInputStream(input, contentLength));
+            streamReturned = true;
+            return response;
+        } catch (IOException e) {
+            return null;
+        } finally {
+            // createInputStream 返回自动关闭流；只有未交给 WebView 时才需在此关闭 FD
+            if (!streamReturned) {
+                try {
+                    descriptor.close();
+                } catch (IOException ignored) {
                 }
-                end = Math.min(end, total - 1);
-                status = 206;
-                reason = "Partial Content";
-                headers.put("Content-Range", "bytes " + start + "-" + end + "/" + total);
-            } catch (NumberFormatException ignored) {
-                start = 0;
-                end = total - 1;
             }
         }
-
-        headers.put("Content-Length", String.valueOf(end - start + 1));
-        return new WebResourceResponse("video/mp4", null, status, reason, headers,
-                new ByteArrayInputStream(data, (int) start, (int) (end - start + 1)));
     }
 
     private String findRangeHeader(WebResourceRequest request) {
@@ -633,21 +660,63 @@ public class MainActivity extends Activity {
         return null;
     }
 
-    /** 视频读取一次后缓存在内存中，避免拖动进度时反复解压 11MB 资源 */
-    private byte[] readVideoAsset(String assetPath) throws IOException {
-        if (cachedVideoBytes != null && assetPath.equals(cachedVideoPath)) {
-            return cachedVideoBytes;
+    /** 限制响应流只能读取当前 Range 的字节，避免定位后越过资源末尾 */
+    private static final class BoundedInputStream extends InputStream {
+        private final InputStream input;
+        private long remaining;
+
+        BoundedInputStream(InputStream input, long length) {
+            this.input = input;
+            this.remaining = length;
         }
-        try (InputStream input = getAssets().open(assetPath)) {
-            ByteArrayOutputStream output = new ByteArrayOutputStream();
-            byte[] buffer = new byte[8192];
-            int read;
-            while ((read = input.read(buffer)) != -1) {
-                output.write(buffer, 0, read);
+
+        @Override
+        public int read() throws IOException {
+            if (remaining == 0) {
+                return -1;
             }
-            cachedVideoPath = assetPath;
-            cachedVideoBytes = output.toByteArray();
-            return cachedVideoBytes;
+            int value = input.read();
+            if (value != -1) {
+                remaining--;
+            }
+            return value;
+        }
+
+        @Override
+        public int read(byte[] buffer, int offset, int length) throws IOException {
+            if (length == 0) {
+                return 0;
+            }
+            if (remaining == 0) {
+                return -1;
+            }
+            int count = input.read(buffer, offset, (int) Math.min(length, remaining));
+            if (count > 0) {
+                remaining -= count;
+            }
+            return count;
+        }
+
+        @Override
+        public long skip(long byteCount) throws IOException {
+            if (byteCount <= 0 || remaining == 0) {
+                return 0;
+            }
+            long skipped = input.skip(Math.min(byteCount, remaining));
+            if (skipped > 0) {
+                remaining -= skipped;
+            }
+            return skipped;
+        }
+
+        @Override
+        public int available() throws IOException {
+            return (int) Math.min(input.available(), remaining);
+        }
+
+        @Override
+        public void close() throws IOException {
+            input.close();
         }
     }
 
