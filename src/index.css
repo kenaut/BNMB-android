@@ -1,3 +1,12 @@
+/* 内置思源宋体（Noto Serif SC，SIL OFL 1.1）：随应用打包，离线可用 */
+@font-face {
+  font-family: "Noto Serif SC";
+  src: url("./assets/fonts/NotoSerifSC-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
 /* 主题变量：浅色为默认值，深色通过 <html data-theme="dark"> 覆盖 */
 :root {
   color-scheme: light;
@@ -102,6 +111,11 @@ body {
   transition:
     background-color 220ms linear,
     color 220ms linear;
+}
+
+/* 设置 → 外观：开启「使用思源宋体」后切换整个应用的字体族 */
+:root[data-font="serif"] .app-shell {
+  font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun", serif;
 }
 
 .app-shell {
@@ -283,7 +297,7 @@ input:focus {
 }
 
 .fade-slide-in {
-  animation: fade-slide-in 240ms var(--ease-out) both;
+  animation: fade-slide-in 200ms var(--ease-out);
 }
 
 /* 弹窗遮罩淡入、内容弹性放大 */

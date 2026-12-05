@@ -216,20 +216,23 @@ const CLASS_DOCS: {
 ];
 
 /** 学习页：动词三分类 + 全部活用形教程 */
-export default function LearnScreen() {
+export default function LearnScreen({ active = true }: { active?: boolean }) {
   return (
     <div style={{ display: "grid", gap: 16 }}>
       <section style={card}>
         <h2 style={{ marginTop: 0 }}>配套视频</h2>
-        <video
-          src={new URL("../../video.mp4", import.meta.url).href}
-          controls
-          playsInline
-          preload="metadata"
-          style={{ width: "100%", display: "block", borderRadius: 6, backgroundColor: "#000" }}
-        >
-          您的设备不支持视频播放。
-        </video>
+        {/* 切离学习页时卸载播放器，避免视频在后台继续播放占用资源 */}
+        {active && (
+          <video
+            src={new URL("../../video.mp4", import.meta.url).href}
+            controls
+            playsInline
+            preload="metadata"
+            style={{ width: "100%", display: "block", borderRadius: 6, backgroundColor: "#000" }}
+          >
+            您的设备不支持视频播放。
+          </video>
+        )}
       </section>
 
       <section style={card}>

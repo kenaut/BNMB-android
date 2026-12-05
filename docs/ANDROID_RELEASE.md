@@ -7,8 +7,8 @@
 | 项目 | 值 |
 | --- | --- |
 | applicationId | `com.kenaut.bnmb`（不可更改，否则会被视为新应用） |
-| versionCode | 10 |
-| versionName | 0.7.0 |
+| versionCode | 11 |
+| versionName | 0.7.1 |
 | 签名别名 | `bnmb` |
 | 证书 SHA-256 | `f74f26481a5d7756345b12b0658542a3d817a0fec843a850b6aff343140d03b3` |
 | 数据存储 | WebView `localStorage`，key 为 `bnmb-progress`，位于应用私有目录 |
@@ -98,14 +98,14 @@ GRADLE_USER_HOME=/home/web/repos/BNMB-android/.gradle-home \
 ./gradlew assembleRelease
 ```
 
-当前正式版（v0.7.0）构建参数，改动构建配置前请对照：
+当前正式版（v0.7.1）构建参数，改动构建配置前请对照：
 
 | 项 | 值 |
 | --- | --- |
 | applicationId | `com.kenaut.bnmb` |
-| versionCode | 10 |
-| versionName | 0.7.0 |
-| 产物名 | `BNMB_android-v0.7.0.apk` |
+| versionCode | 11 |
+| versionName | 0.7.1 |
+| 产物名 | `BNMB_android-v0.7.1.apk` |
 | 签名证书 SHA-256 | `f74f26481a5d7756345b12b0658542a3d817a0fec843a850b6aff343140d03b3` |
 
 Beta 测试包由独立的 `beta` buildType 生成（包名加 `.beta` 后缀、应用名加 Beta 后缀、版本号独立于正式版），不影响上述正式版参数。构建配置快照备份在 `release/build-snapshot/`（`build.gradle.kts.bak`、`AndroidManifest.xml.bak`，不入库）。
@@ -131,7 +131,7 @@ APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
 
 1. `applicationId` 永久保持 `com.kenaut.bnmb`
 2. 始终使用同一份 `bnmb-release.jks` 签名
-3. 每次发版 `versionCode` 必须严格递增（当前为 10）
+3. 每次发版 `versionCode` 必须严格递增（当前为 11）
 
 同时满足以上三点，新 APK 才能直接覆盖安装旧版本，并保留 `localStorage` 中的学习数据。
 

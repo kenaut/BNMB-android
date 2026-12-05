@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { conjugate, CONJUGATABLE_FORMS, FORM_LABELS, VERB_TYPE_LABELS } from "../domain/conjugate";
 import { verbs } from "../data/verbs";
@@ -8,6 +8,9 @@ import RubyText from "./RubyText";
 type TypeFilter = VerbType | "all";
 type LevelFilter = "all" | NonNullable<Verb["level"]>;
 type FormFilter = FormId | "all";
+
+/** 每页渲染的动词条数：避免一次性渲染近 600 行 × 多列活用 */
+const PAGE_SIZE = 60;
 
 const TYPE_OPTIONS: ReadonlyArray<{ value: TypeFilter; label: string }> = [
   { value: "all", label: "全部" },
@@ -50,6 +53,12 @@ export default function VerbTable() {
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
   const [levelFilter, setLevelFilter] = useState<LevelFilter>("all");
   const [formFilter, setFormFilter] = useState<FormFilter>("all");
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+
+  // 搜索或筛选变化时回到第一页
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+  }, [query, typeFilter, levelFilter]);
 
   const columns: FormId[] = formFilter === "all" ? [...CONJUGATABLE_FORMS] : [formFilter];
 
@@ -182,7 +191,7 @@ export default function VerbTable() {
                 </td>
               </tr>
             ) : (
-              filtered.map((v) => (
+              filtered.slice(0, visibleCount).map((v) => (
                 <tr key={v.id}>
                   <Td>
                     <RubyText kanji={v.kanji} kana={v.kana} />
@@ -204,6 +213,25 @@ export default function VerbTable() {
           </tbody>
         </table>
       </div>
+
+      {filtered.length > visibleCount && (
+        <div style={{ display: "flex", justifyContent: "center", marginTop: 12 }}>
+          <button
+            onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
+            style={{
+              cursor: "pointer",
+              fontSize: 14,
+              padding: "8px 20px",
+              borderRadius: 6,
+              border: "1px solid var(--border)",
+              backgroundColor: "var(--surface)",
+              color: "var(--text)",
+            }}
+          >
+            加载更多（剩余 {filtered.length - visibleCount} 条）
+          </button>
+        </div>
+      )}
     </div>
   );
 }

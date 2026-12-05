@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { memo, useCallback, useState } from "react";
+import type { ReactNode } from "react";
 import { AccountProvider, useAccount } from "./account/AccountProvider";
 import { AuthProvider } from "./auth/AuthProvider";
 import AccountBadge from "./components/AccountBadge";
@@ -14,9 +15,18 @@ import VerbTable from "./components/VerbTable";
 import { loadProgress, saveProgress } from "./storage/persistence";
 import type { PracticeMode } from "./storage/progress";
 import { SyncProvider } from "./sync/SyncProvider";
+import { useAppFont } from "./theme/useAppFont";
 import { useTheme } from "./theme/useTheme";
 
 type Tab = "home" | "learn" | "table" | "leaderboard" | "friends" | "settings";
+
+// 各标签页保持挂载后，缓存组件实例：切换标签时未变化的页面不再重复渲染
+const MemoTraining = memo(Training);
+const MemoLearnScreen = memo(LearnScreen);
+const MemoVerbTable = memo(VerbTable);
+const MemoLeaderboardPage = memo(LeaderboardPage);
+const MemoFriendsPage = memo(FriendsPage);
+const MemoSettingsScreen = memo(SettingsScreen);
 
 /** 应用根：登录状态 → 账户模式 → 云同步（本地模式不触发同步） */
 export default function App() {
@@ -47,6 +57,8 @@ function AppGate() {
 
 function AppShell() {
   const [tab, setTab] = useState<Tab>("home");
+  // 已访问过的标签页保持挂载（keep-alive），避免切换时卸载重渲染造成卡顿
+  const [visited, setVisited] = useState<ReadonlySet<Tab>>(() => new Set<Tab>(["home"]));
   // 设置页内部的二级页面：版本更新（安卓专属）
   const [settingsPage, setSettingsPage] = useState<"root" | "update">("root");
   // 「更多」菜单展开状态
@@ -56,13 +68,18 @@ function AppShell() {
     () => loadProgress().practiceMode,
   );
   const theme = useTheme();
+  const appFont = useAppFont();
 
   // 切换主标签时回到设置首页，避免下次进入设置仍停留在版本更新页
   const openTab = (next: Tab) => {
+    setVisited((prev) => (prev.has(next) ? prev : new Set(prev).add(next)));
     setTab(next);
     setSettingsPage("root");
     setMoreOpen(false);
   };
+
+  const backToSettings = useCallback(() => setSettingsPage("root"), []);
+  const openUpdate = useCallback(() => setSettingsPage("update"), []);
 
   const chooseMode = (m: PracticeMode) => {
     saveProgress({ ...loadProgress(), practiceMode: m });
@@ -80,22 +97,47 @@ function AppShell() {
         <AccountBadge onOpenSettings={() => openTab("settings")} />
       </div>
 
-      <div key={tab} className="fade-slide-in">
-        {tab === "home" && <Training />}
-        {tab === "learn" && <LearnScreen />}
-        {tab === "table" && <VerbTable />}
-        {tab === "leaderboard" && <LeaderboardPage />}
-        {tab === "friends" && <FriendsPage />}
-        {tab === "settings" &&
-          (settingsPage === "update" ? (
-            <UpdateScreen onBack={() => setSettingsPage("root")} />
-          ) : (
-            <SettingsScreen
-              themeMode={theme.mode}
-              onThemeChange={theme.changeTheme}
-              onOpenUpdate={() => setSettingsPage("update")}
-            />
-          ))}
+      <div>
+        {visited.has("home") && (
+          <TabPanel active={tab === "home"}>
+            <MemoTraining active={tab === "home"} />
+          </TabPanel>
+        )}
+        {visited.has("learn") && (
+          <TabPanel active={tab === "learn"}>
+            <MemoLearnScreen active={tab === "learn"} />
+          </TabPanel>
+        )}
+        {visited.has("table") && (
+          <TabPanel active={tab === "table"}>
+            <MemoVerbTable />
+          </TabPanel>
+        )}
+        {visited.has("leaderboard") && (
+          <TabPanel active={tab === "leaderboard"}>
+            <MemoLeaderboardPage />
+          </TabPanel>
+        )}
+        {visited.has("friends") && (
+          <TabPanel active={tab === "friends"}>
+            <MemoFriendsPage />
+          </TabPanel>
+        )}
+        {visited.has("settings") && (
+          <TabPanel active={tab === "settings"}>
+            {settingsPage === "update" ? (
+              <UpdateScreen onBack={backToSettings} />
+            ) : (
+              <MemoSettingsScreen
+                themeMode={theme.mode}
+                onThemeChange={theme.changeTheme}
+                appFont={appFont.font}
+                onFontChange={appFont.changeFont}
+                onOpenUpdate={openUpdate}
+              />
+            )}
+          </TabPanel>
+        )}
       </div>
 
       {moreOpen && (
@@ -148,6 +190,11 @@ function AppShell() {
       <SyncConflictModal />
     </main>
   );
+}
+
+/** 标签页面板：首次访问后保持挂载，仅用 display 控制显隐，避免反复卸载重渲染 */
+function TabPanel({ active, children }: { active: boolean; children: ReactNode }) {
+  return <div style={{ display: active ? "block" : "none" }}>{children}</div>;
 }
 
 /** 底部导航主入口（高频页面直接放底部，其余归入「更多」） */

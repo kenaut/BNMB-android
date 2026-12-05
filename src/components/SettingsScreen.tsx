@@ -4,6 +4,8 @@ import AccountSettings from "./AccountSettings";
 import ProfilePage from "./ProfilePage";
 import { loadProgress, saveProgress, SETTINGS_APPLIED_EVENT } from "../storage/persistence";
 import type { PracticeMode, Preferences, ThemeMode } from "../storage/progress";
+import type { AppFont } from "../theme/font";
+import { FONT_LABELS } from "../theme/font";
 import { THEME_LABELS, THEME_MODES } from "../theme/theme";
 import {
   clearTtsConfig,
@@ -276,6 +278,9 @@ function AppearanceCards({
 interface SettingsScreenProps {
   themeMode: ThemeMode;
   onThemeChange: (mode: ThemeMode) => void;
+  /** 当前应用字体（安卓端内置思源宋体开关） */
+  appFont: AppFont;
+  onFontChange: (font: AppFont) => void;
   /** 安卓专属：打开版本更新页；未传时不渲染该入口（与网页端保持组件通用） */
   onOpenUpdate?: () => void;
 }
@@ -328,6 +333,8 @@ const ttsInputStyle = {
 export default function SettingsScreen({
   themeMode,
   onThemeChange,
+  appFont,
+  onFontChange,
   onOpenUpdate,
 }: SettingsScreenProps) {
   const [page, setPage] = useState<"main" | "appearance" | "volume" | "tts" | "about">("main");
@@ -525,6 +532,40 @@ export default function SettingsScreen({
             选择应用配色，修改立即生效；「跟随系统」会随设备深浅色设置自动切换。
           </p>
           <AppearanceCards current={themeMode} onPick={onThemeChange} />
+        </section>
+
+        <section
+          style={{
+            backgroundColor: "var(--surface)",
+            border: "1px solid var(--border)",
+            borderRadius: 8,
+            padding: 24,
+          }}
+        >
+          <h2 style={{ margin: "0 0 4px", fontSize: 20 }}>字体</h2>
+          <p style={{ margin: "0 0 16px", fontSize: 14, color: "var(--text-secondary)" }}>
+            开启后整个应用使用内置的思源宋体（Noto Serif SC），离线可用；关闭则使用系统默认字体。
+          </p>
+          <label
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+              cursor: "pointer",
+              fontSize: 15,
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={appFont === "serif"}
+              onChange={(e) => onFontChange(e.target.checked ? "serif" : "system")}
+              style={{ width: 18, height: 18, accentColor: "var(--accent)", cursor: "pointer" }}
+            />
+            <span>使用思源宋体</span>
+            <span style={{ marginLeft: "auto", color: "var(--text-secondary)", fontSize: 13 }}>
+              {FONT_LABELS[appFont]}
+            </span>
+          </label>
         </section>
       </div>
     );

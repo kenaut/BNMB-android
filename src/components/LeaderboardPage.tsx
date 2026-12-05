@@ -19,6 +19,9 @@ const BOARDS: Array<{ type: LeaderboardType; label: string }> = [
   { type: "streak", label: "连胜排行" },
 ];
 
+/** 首屏条数：其余通过「加载更多」分批渲染，避免一次渲染全部用户 */
+const PAGE_SIZE = 50;
+
 function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 401) return "云端登录已失效，请重新登录后再查看排行榜。";
@@ -57,12 +60,14 @@ export default function LeaderboardPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
   useEffect(() => {
     if (!online) return;
     let cancelled = false;
     setLoading(true);
     setError(null);
+    setVisibleCount(PAGE_SIZE);
     getLeaderboard(board)
       .then((result) => {
         if (!cancelled) setUsers(result.users);
@@ -131,46 +136,55 @@ export default function LeaderboardPage() {
         ) : users.length === 0 ? (
           <p style={emptyStyle}>暂无排行数据。</p>
         ) : (
-          <div style={{ display: "grid", gap: 8 }}>
-            {users.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setSelectedId(item.id)}
-                style={{
-                  ...rowStyle,
-                  ...(item.id === user?.id ? selfRowStyle : null),
-                }}
-              >
-                <span style={item.rank <= 3 ? rankTopStyle : rankStyle}>{item.rank}</span>
-                <Avatar avatar={item.avatar} size={40} />
-                <span style={{ minWidth: 0, flex: 1, textAlign: "left" }}>
-                  <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                    <span style={{ fontSize: 15, fontWeight: 600, wordBreak: "break-word" }}>
-                      {item.nickname}
+          <>
+            <div style={{ display: "grid", gap: 8 }}>
+              {users.slice(0, visibleCount).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setSelectedId(item.id)}
+                  style={{
+                    ...rowStyle,
+                    ...(item.id === user?.id ? selfRowStyle : null),
+                  }}
+                >
+                  <span style={item.rank <= 3 ? rankTopStyle : rankStyle}>{item.rank}</span>
+                  <Avatar avatar={item.avatar} size={40} />
+                  <span style={{ minWidth: 0, flex: 1, textAlign: "left" }}>
+                    <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                      <span style={{ fontSize: 15, fontWeight: 600, wordBreak: "break-word" }}>
+                        {item.nickname}
+                      </span>
+                      {item.id === user?.id && <span style={selfBadgeStyle}>我</span>}
+                      {item.isFriend && <span style={friendBadgeStyle}>互关</span>}
                     </span>
-                    {item.id === user?.id && <span style={selfBadgeStyle}>我</span>}
-                    {item.isFriend && <span style={friendBadgeStyle}>互关</span>}
+                    <span style={{ display: "block", fontSize: 12, color: "var(--text-secondary)", marginTop: 2 }}>
+                      @{item.username}
+                      {userMeta(item) ? ` · ${userMeta(item)}` : ""}
+                    </span>
+                    <span style={{ display: "block", fontSize: 12, color: "var(--text-tertiary)", marginTop: 2 }}>
+                      XP {item.xp} · 累计答题 {item.totalQuestions} · 正确率 {item.accuracy}%
+                    </span>
                   </span>
-                  <span style={{ display: "block", fontSize: 12, color: "var(--text-secondary)", marginTop: 2 }}>
-                    @{item.username}
-                    {userMeta(item) ? ` · ${userMeta(item)}` : ""}
+                  <span style={{ textAlign: "right", flexShrink: 0 }}>
+                    <span style={{ display: "block", fontSize: 16, fontWeight: 700 }}>
+                      {board === "xp" ? `${item.xp} XP` : `${item.streak.current} 天`}
+                    </span>
+                    <span style={{ display: "block", fontSize: 11, color: "var(--text-tertiary)" }}>
+                      {board === "xp" ? `连胜 ${item.streak.current} 天` : `最长 ${item.streak.longest} 天`}
+                    </span>
                   </span>
-                  <span style={{ display: "block", fontSize: 12, color: "var(--text-tertiary)", marginTop: 2 }}>
-                    XP {item.xp} · 累计答题 {item.totalQuestions} · 正确率 {item.accuracy}%
-                  </span>
-                </span>
-                <span style={{ textAlign: "right", flexShrink: 0 }}>
-                  <span style={{ display: "block", fontSize: 16, fontWeight: 700 }}>
-                    {board === "xp" ? `${item.xp} XP` : `${item.streak.current} 天`}
-                  </span>
-                  <span style={{ display: "block", fontSize: 11, color: "var(--text-tertiary)" }}>
-                    {board === "xp" ? `连胜 ${item.streak.current} 天` : `最长 ${item.streak.longest} 天`}
-                  </span>
-                </span>
-              </button>
-            ))}
-          </div>
+                </button>
+              ))}
+            </div>
+            {users.length > visibleCount && (
+              <div style={{ display: "flex", justifyContent: "center", marginTop: 10 }}>
+                <button type="button" onClick={() => setVisibleCount((c) => c + PAGE_SIZE)} style={loadMoreStyle}>
+                  加载更多（剩余 {users.length - visibleCount} 条）
+                </button>
+              </div>
+            )}
+          </>
         )}
       </div>
     </section>
@@ -334,6 +348,16 @@ const rowStyle: React.CSSProperties = {
 const selfRowStyle: React.CSSProperties = {
   borderColor: "var(--accent)",
   backgroundColor: "var(--accent-bg)",
+};
+
+const loadMoreStyle: React.CSSProperties = {
+  cursor: "pointer",
+  fontSize: 14,
+  padding: "8px 20px",
+  borderRadius: 6,
+  border: "1px solid var(--border)",
+  backgroundColor: "var(--surface)",
+  color: "var(--text)",
 };
 
 const rankStyle: React.CSSProperties = {

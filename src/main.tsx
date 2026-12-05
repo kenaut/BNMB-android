@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import { loadProgress } from "./storage/persistence";
+import { applyFont, loadFont } from "./theme/font";
 import { applyTheme } from "./theme/theme";
 import { migrateLegacyHistory } from "./training/migrate";
 import { ensureDefaultTts } from "./tts/androidBridge";
@@ -15,6 +16,9 @@ ensureDefaultTts();
 
 // 渲染前先应用主题，避免深色偏好下闪白
 applyTheme(loadProgress().theme);
+
+// 渲染前应用字体偏好，避免开启思源宋体后首屏先闪系统字体
+applyFont(loadFont());
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

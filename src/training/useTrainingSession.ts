@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { playSound } from "../audio/sound";
 import type { ConjugatableFormId } from "../domain/conjugate";
 import type { VerbLevel } from "../domain/types";
@@ -64,9 +64,10 @@ export interface TrainingSession {
  * 训练回合 Hook。
  * 计时数据只来自 startedAt/endedAt（Date.now 时间戳）；
  * 250ms 的 interval 仅用于驱动 UI 重新读取 Date.now() 显示已用时间，
- * 不参与任何计时累加。
+ * 不参与任何计时累加。active 为 false（页面不可见）时暂停该 interval，
+ * 保留当前回合状态，返回后继续刷新。
  */
-export function useTrainingSession(): TrainingSession {
+export function useTrainingSession(active = true): TrainingSession {
   const [state, dispatch] = useReducer(reducer, undefined, createIdleSession);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [now, setNow] = useState(() => Date.now());
@@ -78,10 +79,10 @@ export function useTrainingSession(): TrainingSession {
   const savedResultAtRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (state.phase !== "playing") return;
+    if (state.phase !== "playing" || !active) return;
     const timer = window.setInterval(() => setNow(Date.now()), 250);
     return () => window.clearInterval(timer);
-  }, [state.phase]);
+  }, [state.phase, active]);
 
   // 回合结束时统一写入本次成绩（每局只写一次；「再来一局」startedAt 不同不会重复累计）
   useEffect(() => {
@@ -98,33 +99,37 @@ export function useTrainingSession(): TrainingSession {
     playSound("complete", progress.soundVolume);
   }, [state]);
 
-  const begin = (
-    total: number,
-    forms?: ConjugatableFormId[],
-    levels?: readonly VerbLevel[],
-  ) => {
-    totalRef.current = total;
-    // 出题范围：自选变形优先，否则按练习模式（自由=全部 / 闯关=按批解锁）；
-    // 自选形态还会与当前模式可用范围取交集，正向 / 逆向共用同一范围。
-    // 等级按自选范围过滤；全组合洗牌后取前 N，回合内组合不重复
-    formsRef.current = forms && forms.length > 0 ? forms : null;
-    levelsRef.current = levels && levels.length > 0 ? [...levels] : null;
-    const scope = resolveQuestionForms(loadProgress(), formsRef.current ?? undefined);
-    const pool = filterVerbsByLevels(levelsRef.current ?? undefined);
-    setQuestions(createQuestions(total, pool, scope));
-    dispatch({ type: "start", total, now: Date.now() });
-  };
+  const begin = useCallback(
+    (total: number, forms?: ConjugatableFormId[], levels?: readonly VerbLevel[]) => {
+      totalRef.current = total;
+      // 出题范围：自选变形优先，否则按练习模式（自由=全部 / 闯关=按批解锁）；
+      // 自选形态还会与当前模式可用范围取交集，正向 / 逆向共用同一范围。
+      // 等级按自选范围过滤；全组合洗牌后取前 N，回合内组合不重复
+      formsRef.current = forms && forms.length > 0 ? forms : null;
+      levelsRef.current = levels && levels.length > 0 ? [...levels] : null;
+      const scope = resolveQuestionForms(loadProgress(), formsRef.current ?? undefined);
+      const pool = filterVerbsByLevels(levelsRef.current ?? undefined);
+      setQuestions(createQuestions(total, pool, scope));
+      dispatch({ type: "start", total, now: Date.now() });
+    },
+    [],
+  );
 
   const currentQuestion = questions[state.index] ?? null;
 
-  return {
-    state,
-    questions,
-    currentQuestion,
-    elapsedMs: getElapsedMs(state, now),
-    start: (total = DEFAULT_QUESTION_COUNT, forms?: ConjugatableFormId[], levels?: VerbLevel[]) =>
+  const start = useCallback(
+    (total = DEFAULT_QUESTION_COUNT, forms?: ConjugatableFormId[], levels?: VerbLevel[]) =>
       begin(total, forms, levels),
-    answer: (isCorrect) => {
+    [begin],
+  );
+  const restart = useCallback(
+    () => begin(totalRef.current, formsRef.current ?? undefined, levelsRef.current ?? undefined),
+    [begin],
+  );
+  const next = useCallback(() => dispatch({ type: "continue" }), []);
+  const home = useCallback(() => dispatch({ type: "reset" }), []);
+  const answer = useCallback(
+    (isCorrect: boolean) => {
       // 答错自动收录到错题本（按动词 × 形态 × 方向去重）
       if (!isCorrect && currentQuestion) addWrongEntry(currentQuestion);
       dispatch({
@@ -136,9 +141,18 @@ export function useTrainingSession(): TrainingSession {
           : undefined,
       });
     },
-    next: () => dispatch({ type: "continue" }),
-    restart: () =>
-      begin(totalRef.current, formsRef.current ?? undefined, levelsRef.current ?? undefined),
-    home: () => dispatch({ type: "reset" }),
+    [currentQuestion],
+  );
+
+  return {
+    state,
+    questions,
+    currentQuestion,
+    elapsedMs: getElapsedMs(state, now),
+    start,
+    answer,
+    next,
+    restart,
+    home,
   };
 }
