@@ -4,6 +4,7 @@
  * 因此多设备并发练习不会互相覆盖，重复上传也不会重复计数。
  */
 import type { SessionResult } from "../training/session";
+import { toLocalDate } from "../training/streak";
 import { xpForSession } from "../training/xp";
 import { getSafeStorage, type StorageLike } from "./persistence";
 import type { Counter, UserProgress } from "./progress";
@@ -11,6 +12,8 @@ import type { Counter, UserProgress } from "./progress";
 export const DEVICE_STATS_KEY = "bnmb-device-stats";
 
 const MAX_KEYS = 2000;
+/** 每日 XP 最多保留最近 60 天（月榜只需当月，留出跨月余量） */
+const MAX_DAILY_DAYS = 60;
 
 export interface DeviceStats {
   totalQuestions: number;
@@ -19,6 +22,11 @@ export interface DeviceStats {
   totalElapsedMs: number;
   /** 本设备累计贡献的 XP */
   xp: number;
+  /**
+   * 本设备按本地日期（YYYY-MM-DD）累计贡献的 XP。
+   * 服务端按 (设备, 日期) 取较大值合并，用于排行榜的日 / 周 / 月榜。
+   */
+  xpDaily: Record<string, number>;
   forms: Record<string, Counter>;
   verbs: Record<string, Counter>;
 }
@@ -30,9 +38,44 @@ export function emptyDeviceStats(): DeviceStats {
     totalSessions: 0,
     totalElapsedMs: 0,
     xp: 0,
+    xpDaily: {},
     forms: {},
     verbs: {},
   };
+}
+
+const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** 解析每日 XP：只保留合法日期键与非负整数，并按日期截断到最近 60 天 */
+function parseXpDaily(raw: unknown): Record<string, number> {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
+  const out: Record<string, number> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!DATE_KEY_RE.test(key)) continue;
+    const xp = nonNegativeInt(value);
+    if (xp <= 0) continue;
+    out[key] = xp;
+  }
+  return trimXpDaily(out);
+}
+
+/** 按日期排序后只保留最近 MAX_DAILY_DAYS 天 */
+function trimXpDaily(map: Record<string, number>): Record<string, number> {
+  const keys = Object.keys(map).sort();
+  if (keys.length <= MAX_DAILY_DAYS) return map;
+  const out: Record<string, number> = {};
+  for (const key of keys.slice(keys.length - MAX_DAILY_DAYS)) out[key] = map[key];
+  return out;
+}
+
+/** 为某天累加 XP（返回新的每日 map，必要时截断） */
+function addDailyXp(
+  daily: Record<string, number>,
+  date: string,
+  amount: number,
+): Record<string, number> {
+  if (amount <= 0) return daily;
+  return trimXpDaily({ ...daily, [date]: (daily[date] ?? 0) + amount });
 }
 
 function nonNegativeInt(value: unknown): number {
@@ -72,6 +115,7 @@ export function loadDeviceStats(storage: StorageLike | null = getSafeStorage()):
       totalSessions: nonNegativeInt(o.totalSessions),
       totalElapsedMs: nonNegativeInt(o.totalElapsedMs),
       xp: nonNegativeInt(o.xp),
+      xpDaily: parseXpDaily(o.xpDaily),
       forms: parseCounters(o.forms),
       verbs: parseCounters(o.verbs),
     };
@@ -93,13 +137,17 @@ export function saveDeviceStats(
 }
 
 /** 由本机进度构造“完整本地聚合值”（用于覆盖云端时上传，不写入设备贡献值） */
-export function deviceStatsFromProgress(progress: UserProgress): DeviceStats {
+export function deviceStatsFromProgress(
+  progress: UserProgress,
+  xpDaily: Record<string, number> = {},
+): DeviceStats {
   return {
     totalQuestions: progress.totalQuestions,
     correctAnswers: progress.correctAnswers,
     totalSessions: progress.totalSessions,
     totalElapsedMs: progress.totalElapsedMs,
     xp: progress.xp,
+    xpDaily: { ...xpDaily },
     forms: Object.fromEntries(Object.entries(progress.forms).map(([k, v]) => [k, { ...v }])),
     verbs: Object.fromEntries(Object.entries(progress.verbs).map(([k, v]) => [k, { ...v }])),
   };
@@ -133,15 +181,42 @@ export function addDeviceStats(a: DeviceStats, b: DeviceStats): DeviceStats {
       correct: current.correct + value.correct,
     };
   }
+  const xpDaily: Record<string, number> = { ...a.xpDaily };
+  for (const [date, xp] of Object.entries(b.xpDaily)) {
+    xpDaily[date] = (xpDaily[date] ?? 0) + xp;
+  }
   return {
     totalQuestions: a.totalQuestions + b.totalQuestions,
     correctAnswers: a.correctAnswers + b.correctAnswers,
     totalSessions: a.totalSessions + b.totalSessions,
     totalElapsedMs: a.totalElapsedMs + b.totalElapsedMs,
     xp: a.xp + b.xp,
+    xpDaily: trimXpDaily(xpDaily),
     forms,
     verbs,
   };
+}
+
+/**
+ * 追加一笔不属于题量统计的 XP 贡献（形辩分类训练的 50% XP）。
+ * 只累加 xp，不影响题数 / 局数 / 分形态 / 分动词，从而与变形训练统计分离。
+ */
+export function recordExtraXp(
+  xp: number,
+  storage: StorageLike | null = getSafeStorage(),
+  now: number = Date.now(),
+): void {
+  const amount = Math.floor(xp);
+  if (amount <= 0) return;
+  const stats = loadDeviceStats(storage) ?? emptyDeviceStats();
+  saveDeviceStats(
+    {
+      ...stats,
+      xp: stats.xp + amount,
+      xpDaily: addDailyXp(stats.xpDaily, toLocalDate(now), amount),
+    },
+    storage,
+  );
 }
 
 /** 回合结束后把本局练习量累加到设备贡献值 */
@@ -152,6 +227,7 @@ export function recordDeviceContribution(
   const stats = loadDeviceStats(storage) ?? emptyDeviceStats();
   const forms = { ...stats.forms };
   const verbs = { ...stats.verbs };
+  const gained = xpForSession(result);
   for (const record of result.records) {
     const form = forms[record.form] ?? { attempts: 0, correct: 0 };
     forms[record.form] = {
@@ -170,7 +246,8 @@ export function recordDeviceContribution(
       correctAnswers: stats.correctAnswers + result.correct,
       totalSessions: stats.totalSessions + 1,
       totalElapsedMs: stats.totalElapsedMs + result.durationMs,
-      xp: stats.xp + xpForSession(result),
+      xp: stats.xp + gained,
+      xpDaily: addDailyXp(stats.xpDaily, toLocalDate(result.endedAt), gained),
       forms,
       verbs,
     },

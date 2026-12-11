@@ -21,6 +21,17 @@ export interface Counter {
   correct: number;
 }
 
+/** 最近成绩中的单题明细，用于回看题目与作答 */
+export interface RecentResultQuestion {
+  verbId: string;
+  form: string;
+  /** 正向：给出辞书形写活用形；逆向：给出活用形写辞书形 */
+  direction: "forward" | "reverse";
+  correct: boolean;
+  /** 用户当时的作答（旧记录可能没有） */
+  userAnswer?: string;
+}
+
 /** 单次训练结果（recentResults 元素） */
 export interface RecentResult {
   /** 本地时间 "YYYY-MM-DD HH:mm" */
@@ -30,6 +41,8 @@ export interface RecentResult {
   /** 0~1 */
   accuracy: number;
   elapsedMs: number;
+  /** 逐题明细（旧版本记录没有此字段） */
+  details?: RecentResultQuestion[];
 }
 
 /** 性别（可选；未设置时不写入字段） */
@@ -225,15 +238,51 @@ function sanitizeCounterMap(x: unknown): Record<string, Counter> {
   return map;
 }
 
-function isRecentResult(x: unknown): x is RecentResult {
-  if (!isRecord(x)) return false;
-  return (
-    typeof x.date === "string" &&
-    typeof x.totalQuestions === "number" &&
-    typeof x.correctAnswers === "number" &&
-    typeof x.accuracy === "number" &&
-    typeof x.elapsedMs === "number"
-  );
+/** 校验逐题明细：丢弃非法项，空数组视为无明细 */
+function sanitizeRecentDetails(x: unknown): RecentResultQuestion[] | undefined {
+  if (!Array.isArray(x)) return undefined;
+  const out: RecentResultQuestion[] = [];
+  for (const item of x) {
+    if (out.length >= 50) break;
+    if (!isRecord(item)) continue;
+    const { verbId, form, direction, correct, userAnswer } = item;
+    if (typeof verbId !== "string" || verbId === "" || verbId.length > 100) continue;
+    if (typeof form !== "string" || form === "" || form.length > 40) continue;
+    if (direction !== "forward" && direction !== "reverse") continue;
+    if (typeof correct !== "boolean") continue;
+    out.push({
+      verbId,
+      form,
+      direction,
+      correct,
+      ...(typeof userAnswer === "string" && userAnswer !== "" && userAnswer.length <= 200
+        ? { userAnswer }
+        : {}),
+    });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+function sanitizeRecentResult(x: unknown): RecentResult | null {
+  if (!isRecord(x)) return null;
+  if (
+    typeof x.date !== "string" ||
+    typeof x.totalQuestions !== "number" ||
+    typeof x.correctAnswers !== "number" ||
+    typeof x.accuracy !== "number" ||
+    typeof x.elapsedMs !== "number"
+  ) {
+    return null;
+  }
+  const details = sanitizeRecentDetails(x.details);
+  return {
+    date: x.date,
+    totalQuestions: x.totalQuestions,
+    correctAnswers: x.correctAnswers,
+    accuracy: x.accuracy,
+    elapsedMs: x.elapsedMs,
+    ...(details ? { details } : {}),
+  };
 }
 
 /**
@@ -248,7 +297,10 @@ export function sanitizeProgress(raw: unknown): UserProgress | null {
   const streakRaw = isRecord(raw.streak) ? raw.streak : {};
   const prefsRaw = isRecord(raw.preferences) ? raw.preferences : {};
   const recentResults = Array.isArray(raw.recentResults)
-    ? raw.recentResults.filter(isRecentResult).slice(0, MAX_RECENT_RESULTS)
+    ? raw.recentResults
+        .map(sanitizeRecentResult)
+        .filter((r): r is RecentResult => r !== null)
+        .slice(0, MAX_RECENT_RESULTS)
     : [];
 
   return {

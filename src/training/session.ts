@@ -14,10 +14,14 @@
 
 export type SessionPhase = "idle" | "playing" | "finished";
 
-/** 单题答题明细（用于学习分析：分形态正确率、弱项动词） */
+/** 单题答题明细（用于学习分析：分形态正确率、弱项动词、成绩回看） */
 export interface AnswerRecord {
   verbId: string;
   form: string;
+  /** 出题方向；旧数据可能缺失 */
+  direction?: "forward" | "reverse";
+  /** 用户作答；旧数据可能缺失 */
+  userAnswer?: string;
   correct: boolean;
 }
 
@@ -79,7 +83,12 @@ export function answerSession(
   state: SessionState,
   isCorrect: boolean,
   now: number,
-  record?: { verbId: string; form: string },
+  record?: {
+    verbId: string;
+    form: string;
+    direction?: "forward" | "reverse";
+    userAnswer?: string;
+  },
 ): SessionState {
   if (state.phase !== "playing" || state.feedback) return state;
 

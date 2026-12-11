@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  安卓 12+ 系统启动屏的占位图标：
+  系统启动屏无法完全关闭，这里放一个全透明图标，只保留背景色，
+  与随后展示的品牌启动图（splash_brand）无缝衔接，避免「图标 + 品牌图」两次启动。
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@android:color/transparent" />
+</shape>

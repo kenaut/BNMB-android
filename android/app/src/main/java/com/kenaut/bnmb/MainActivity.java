@@ -1,15 +1,18 @@
 package com.kenaut.bnmb;
 
 import android.annotation.SuppressLint;
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.res.AssetFileDescriptor;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.TextToSpeech.EngineInfo;
 import android.util.Log;
@@ -58,6 +61,7 @@ public class MainActivity extends Activity {
             "https://appassets.androidplatform.net/assets/www/index.html";
     private static final int FILE_CHOOSER_REQUEST = 100;
     private static final int EXPORT_FILE_REQUEST = 101;
+    private static final int NOTIFICATION_PERMISSION_REQUEST = 102;
     private static final String EXPORT_MIME_TYPE = "application/json";
     private static final int BACKGROUND_COLOR = Color.parseColor("#f7f7f5");
     /** 与网页深色主题 --bg 一致 */
@@ -71,6 +75,28 @@ public class MainActivity extends Activity {
     private static final String API_WORKER_ORIGIN =
             "https://bnmb-apf.pages.dev";
     private static final String API_TAG = "BNMB/Api";
+    private static final String LINK_TAG = "BNMB/Link";
+    /** 内置页面域名：站内跳转仍由 WebView 处理，其余链接交给系统浏览器 */
+    private static final String ASSET_HOST = "appassets.androidplatform.net";
+    /**
+     * 设置页的开发者入口都带 target="_blank"，WebView 未开启多窗口时会被吞掉；
+     * 统一拦截点击并交给系统处理（浏览器 / 邮件 / 拨号），避免停留在空白页。
+     */
+    private static final String EXTERNAL_LINK_SCRIPT =
+            "(function(){" +
+            "if(window.__bnmbExternalLinks)return;" +
+            "window.__bnmbExternalLinks=true;" +
+            "document.addEventListener('click',function(e){" +
+            "var t=e.target;if(!t||!t.closest)return;" +
+            "var a=t.closest('a[href]');if(!a)return;" +
+            "var h=a.getAttribute('href')||'';" +
+            "if(!/^(https?:|mailto:|tel:)/i.test(h))return;" +
+            "if(h.indexOf('" + ASSET_HOST + "')>=0)return;" +
+            "if(!window.BNMBNative||typeof window.BNMBNative.openExternal!=='function')return;" +
+            "e.preventDefault();" +
+            "BNMBNative.openExternal(a.href);" +
+            "},true);" +
+            "})();";
 
     private WebView webView;
     private ImageView splashView;
@@ -132,6 +158,19 @@ public class MainActivity extends Activity {
                     splashView.setVisibility(View.GONE);
                     splashView = null;
                 }
+                // 开发者链接等外部跳转改由系统打开，重复注入由页面内的标记拦截
+                view.evaluateJavascript(EXTERNAL_LINK_SCRIPT, null);
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return handleExternalNavigation(request.getUrl());
+            }
+
+            @SuppressWarnings("deprecation")
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                return handleExternalNavigation(Uri.parse(url));
             }
 
             @Override
@@ -223,6 +262,101 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void fetchApi(String json) {
             proxyApiRequest(json);
+        }
+
+        /** 网页内的外部链接（开发者主页、邮箱、QQ 群等）交给系统应用打开 */
+        @JavascriptInterface
+        public void openExternal(String url) {
+            runOnUiThread(() -> openExternalUri(Uri.parse(url)));
+        }
+
+        /** 当前应用版本号（设置-关于页展示，与 APK 完全一致） */
+        @JavascriptInterface
+        public String getAppVersion() {
+            try {
+                String version = getPackageManager()
+                        .getPackageInfo(getPackageName(), 0).versionName;
+                return version == null ? "" : version;
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
+        /** 通知与提醒配置（JSON：mode / times / smartTime / streak / lastStudyDate） */
+        @JavascriptInterface
+        public void setReminderConfig(String json) {
+            ReminderScheduler.apply(getApplicationContext(), json);
+        }
+
+        /** 通知权限状态：granted / denied（安卓 13 以下默认已授予） */
+        @JavascriptInterface
+        public String getNotificationPermission() {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                return checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                        == PackageManager.PERMISSION_GRANTED ? "granted" : "denied";
+            }
+            return "granted";
+        }
+
+        /** 弹出系统通知授权框（仅安卓 13+ 未授权时有效） */
+        @JavascriptInterface
+        public void requestNotificationPermission() {
+            runOnUiThread(() -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                        && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(
+                            new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                            NOTIFICATION_PERMISSION_REQUEST);
+                }
+            });
+        }
+
+        /** 跳转系统通知设置（用户永久拒绝后的兜底入口） */
+        @JavascriptInterface
+        public void openNotificationSettings() {
+            runOnUiThread(() -> {
+                try {
+                    Intent intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                    intent.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+                    startActivity(intent);
+                } catch (Exception e) {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:" + getPackageName())));
+                    } catch (Exception ignored) {
+                        // 极少数 ROM 没有对应设置页
+                    }
+                }
+            });
+        }
+
+        /** 立即发送一条测试通知（设置页「发送一条测试通知」） */
+        @JavascriptInterface
+        public void sendTestReminder() {
+            ReminderReceiver.postTest(getApplicationContext());
+        }
+    }
+
+    /** 站内页面继续由 WebView 加载，外部 http(s) / mailto / tel 交给系统处理 */
+    private boolean handleExternalNavigation(Uri uri) {
+        if (uri == null) return false;
+        String scheme = uri.getScheme();
+        if (scheme == null) return false;
+        boolean web = "http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme);
+        if (web && ASSET_HOST.equalsIgnoreCase(uri.getHost())) return false;
+        if (!web && !"mailto".equalsIgnoreCase(scheme) && !"tel".equalsIgnoreCase(scheme)) {
+            return false;
+        }
+        openExternalUri(uri);
+        return true;
+    }
+
+    private void openExternalUri(Uri uri) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, uri));
+        } catch (Exception e) {
+            Log.w(LINK_TAG, "无法打开外部链接: " + uri, e);
         }
     }
 

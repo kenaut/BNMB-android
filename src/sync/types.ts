@@ -36,6 +36,15 @@ export interface StatsData {
   updatedAt: number;
 }
 
+/** 最近成绩的单题明细（用于跨设备回看） */
+export interface RecentResultQuestion {
+  verbId: string;
+  form: string;
+  direction: "forward" | "reverse";
+  correct: boolean;
+  userAnswer?: string;
+}
+
 export interface RecentResult {
   /** 稳定 ID：date|elapsedMs|total|correct，用于跨设备去重 */
   id: string;
@@ -44,6 +53,8 @@ export interface RecentResult {
   correctAnswers: number;
   accuracy: number;
   elapsedMs: number;
+  /** 逐题明细；旧版本记录没有此字段 */
+  details?: RecentResultQuestion[];
 }
 
 /** 错题本条目（与本地 WrongEntry 字段一致，id 为去重键） */
@@ -70,6 +81,11 @@ export interface SyncSnapshot {
   wrongBook: WrongBookEntry[];
   /** 删除墓碑：错题 key → 删除时间，用于跨设备同步删除 */
   wrongBookDeleted: Record<string, number>;
+  /**
+   * 本设备按本地日期累计的 XP（YYYY-MM-DD → XP），用于日 / 周 / 月榜。
+   * 服务端按 (设备, 日期) 取较大值合并；旧版本客户端不传此字段。
+   */
+  xpDaily?: Record<string, number>;
 }
 
 export const MAX_RECENT_RESULTS = 50;

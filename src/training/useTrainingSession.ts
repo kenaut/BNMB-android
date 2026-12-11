@@ -20,12 +20,13 @@ import {
   resetSession,
   startSession,
   DEFAULT_QUESTION_COUNT,
+  type AnswerRecord,
   type SessionState,
 } from "./session";
 
 type Action =
   | { type: "start"; total: number; now: number }
-  | { type: "answer"; isCorrect: boolean; now: number; record?: { verbId: string; form: string } }
+  | { type: "answer"; isCorrect: boolean; now: number; record?: Omit<AnswerRecord, "correct"> }
   | { type: "continue" }
   | { type: "reset" };
 
@@ -54,7 +55,7 @@ export interface TrainingSession {
   elapsedMs: number;
   /** 开始一局；forms 传自选变形范围、levels 传自选等级范围（空/不传 = 按练习模式默认） */
   start: (total?: number, forms?: ConjugatableFormId[], levels?: VerbLevel[]) => void;
-  answer: (isCorrect: boolean) => void;
+  answer: (isCorrect: boolean, userAnswer?: string) => void;
   next: () => void;
   restart: () => void;
   home: () => void;
@@ -129,7 +130,7 @@ export function useTrainingSession(active = true): TrainingSession {
   const next = useCallback(() => dispatch({ type: "continue" }), []);
   const home = useCallback(() => dispatch({ type: "reset" }), []);
   const answer = useCallback(
-    (isCorrect: boolean) => {
+    (isCorrect: boolean, userAnswer?: string) => {
       // 答错自动收录到错题本（按动词 × 形态 × 方向去重）
       if (!isCorrect && currentQuestion) addWrongEntry(currentQuestion);
       dispatch({
@@ -137,7 +138,14 @@ export function useTrainingSession(active = true): TrainingSession {
         isCorrect,
         now: Date.now(),
         record: currentQuestion
-          ? { verbId: currentQuestion.verb.id, form: currentQuestion.form }
+          ? {
+              verbId: currentQuestion.verb.id,
+              form: currentQuestion.form,
+              direction: currentQuestion.direction,
+              ...(userAnswer && userAnswer.trim() !== ""
+                ? { userAnswer: userAnswer.trim() }
+                : {}),
+            }
           : undefined,
       });
     },

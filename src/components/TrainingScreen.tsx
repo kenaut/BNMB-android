@@ -7,7 +7,7 @@ interface TrainingScreenProps {
   state: SessionState;
   question: Question;
   elapsedMs: number;
-  onAnswered: (isCorrect: boolean) => void;
+  onAnswered: (isCorrect: boolean, userAnswer: string) => void;
   onContinue: () => void;
   onQuit: () => void;
 }

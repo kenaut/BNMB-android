@@ -1,4 +1,4 @@
-import { memo, useCallback, useState } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
 import type { ConjugatableFormId } from "../domain/conjugate";
 import type { VerbLevel } from "../domain/types";
 import { VERB_LEVELS } from "../data/verbs";
@@ -21,11 +21,24 @@ const MemoProfileCard = memo(ProfileCard);
 const MemoStatsScreen = memo(StatsScreen);
 const MemoWrongBook = memo(WrongBook);
 
+/** 全屏练习中的活动类型：计分训练 / 自由练习 / 错题练习 / 形辩分类训练 */
+export type PracticeActivity = "scored" | "free" | "wrong" | "classify";
+
 /**
  * 训练模块容器：idle（首页/自由练习）→ playing（训练回合）→ finished（结果页）。
  * 以后接入连击 / XP / 每日任务时，在本层订阅 useTrainingSession 即可。
  */
-export default function Training({ active = true }: { active?: boolean }) {
+export default function Training({
+  active = true,
+  onImmersiveChange,
+  onOpenSettings,
+}: {
+  active?: boolean;
+  /** 练习进行中通知外层进入全屏练习模式（隐藏标签栏），并告知当前活动类型 */
+  onImmersiveChange?: (immersive: boolean, activity?: PracticeActivity) => void;
+  /** 云端会话失效时从信息卡跳转到设置页重新登录 */
+  onOpenSettings?: () => void;
+}) {
   const session = useTrainingSession(active);
   // 自由练习的范围：null = 关闭；forms 为空 = 按练习模式默认；levels 为空 = 全部级别
   const [freeScope, setFreeScope] = useState<{
@@ -60,6 +73,23 @@ export default function Training({ active = true }: { active?: boolean }) {
     (forms: ConjugatableFormId[], levels: VerbLevel[]) => setFreeScope({ forms, levels }),
     [],
   );
+
+  // 答题/自由练习/错题练习/结算页均属于练习过程，期间隐藏导航，禁止切换页面
+  const immersive =
+    wrongPractice !== null ||
+    freeScope !== null ||
+    session.state.phase === "playing" ||
+    session.state.phase === "finished";
+
+  const activity: PracticeActivity =
+    wrongPractice !== null ? "wrong" : freeScope !== null ? "free" : "scored";
+
+  useEffect(() => {
+    onImmersiveChange?.(immersive, activity);
+  }, [immersive, activity, onImmersiveChange]);
+
+  // 卸载时恢复导航（例如账户切换导致训练区被移除）
+  useEffect(() => () => onImmersiveChange?.(false), [onImmersiveChange]);
 
   if (wrongPractice !== null) {
     return (
@@ -105,7 +135,7 @@ export default function Training({ active = true }: { active?: boolean }) {
       // 主页 = 训练入口 + 学习进度（完成回合返回时 StatsScreen 重新挂载并载入最新历史）
       return (
         <div style={{ display: "grid", gap: 16 }}>
-          <MemoProfileCard />
+          <MemoProfileCard onOpenSettings={onOpenSettings} />
           <MemoHomeScreen
             total={session.state.total}
             onStart={startDefault}

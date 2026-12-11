@@ -1,6 +1,6 @@
 /**
  * 用户协议与隐私政策文本。
- * 内容依据当前代码实现编写；运营主体、联系方式等无法从代码得知的信息标记为待维护者补充。
+ * 内容依据当前代码实现编写；运营主体与联系邮箱由维护者提供。
  */
 
 export interface LegalSection {
@@ -74,8 +74,8 @@ export const TERMS_DOCUMENT: LegalDocument = {
     {
       heading: "八、运营主体与联系方式",
       paragraphs: [
-        "运营主体：【待维护者补充】",
-        "联系邮箱：【待维护者补充】",
+        "运营主体：kenaut",
+        "联系邮箱：kenaut1029@outlook.com",
         "如对本协议有疑问，请通过上述方式联系维护者。",
       ],
     },
@@ -167,8 +167,8 @@ export const PRIVACY_DOCUMENT: LegalDocument = {
     {
       heading: "十二、联系方式",
       paragraphs: [
-        "运营主体：【待维护者补充】",
-        "联系邮箱：【待维护者补充】",
+        "运营主体：kenaut",
+        "联系邮箱：kenaut1029@outlook.com",
         "如对本政策或数据处理有疑问，请通过上述方式联系维护者。",
       ],
     },

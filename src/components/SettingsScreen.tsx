@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 import { playSound } from "../audio/sound";
+import appIconUrl from "../../favicon.svg";
 import AccountSettings from "./AccountSettings";
+import LegalDialog from "./LegalDialog";
+import NotificationSettings from "./NotificationSettings";
+import type { LegalDocument } from "../legal/documents";
+import { loadReminderConfig, REMINDER_MODE_LABELS } from "../notifications/config";
 import ProfilePage from "./ProfilePage";
 import { loadProgress, saveProgress, SETTINGS_APPLIED_EVENT } from "../storage/persistence";
 import type { PracticeMode, Preferences, ThemeMode } from "../storage/progress";
@@ -57,6 +62,19 @@ const PREF_ITEMS: Array<{ key: keyof Preferences; title: string; desc: string }>
     key: "showSpecialTag",
     title: "特例标签",
     desc: "标注特殊变化（如 行く 的促音便例外、ある 的特殊否定与可能形）。",
+  },
+];
+
+/** 开发者与反馈入口（设置页最底部） */
+const DEVELOPER_LINKS: Array<{ label: string; href: string }> = [
+  { label: "开发者个人网站", href: "https://kenaut.dev/" },
+  { label: "开发者 B 站主页", href: "https://space.bilibili.com/1143704671" },
+  { label: "开发者小红书主页", href: "https://xhslink.com/o/AhrmlPRwvla" },
+  { label: "爱发电支持", href: "https://afdian.com/a/BNMB-LOVE" },
+  { label: "联系邮箱 kenaut1029@outlook.com", href: "mailto:kenaut1029@outlook.com" },
+  {
+    label: "QQ 群：砚兴名联·Creative Nexus",
+    href: "https://qun.qq.com/universal-share/share?ac=1&authKey=Z%2FazzAYK5LgeKYN24QaRHBpUV%2F5o%2FSK9rpyLDEODcI7X6%2BM3MkMmLbJ%2BbZaSBGlq&busi_data=eyJncm91cENvZGUiOiIxMDU0NDU2OTQ0IiwidG9rZW4iOiIvT3E2ajhlWEZ6VkpnWUFqbHhWaWVNTzN5QURXN28zLzBmU2k0RmRBb2VBbEk4WjlRb2xLTTRJUDhETUoxdUZwIiwidWluIjoiMzk3NjgzNDk0NiJ9&data=3iHiWcCRy3izdcMtW0aVZ23mFbhfU0ugOfLATpQgpv55oSHiMmM4kxSNX9Xs_WvHB6py-AC4h9Gun1UlqjmeZA&svctype=4&tempid=h5_group_info",
   },
 ];
 
@@ -285,26 +303,6 @@ interface SettingsScreenProps {
   onOpenUpdate?: () => void;
 }
 
-/** 设置子页面返回按钮 */
-function BackToSettings({ onClick }: { onClick: () => void }) {
-  return (
-    <button
-      onClick={onClick}
-      style={{
-        justifySelf: "start",
-        border: "none",
-        background: "none",
-        color: "var(--accent)",
-        cursor: "pointer",
-        fontSize: 14,
-        padding: 0,
-      }}
-    >
-      ← 返回设置
-    </button>
-  );
-}
-
 /** TTS 表单字段样式 */
 const ttsLabelStyle = { display: "grid", gap: 4, fontSize: 14 } as const;
 /** TTS 页次要按钮（重新检测 / 系统设置 / 清除配置共用） */
@@ -329,6 +327,170 @@ const ttsInputStyle = {
   color: "var(--text)",
 } as const;
 
+/** 设置页统一卡片容器 */
+const cardStyle: React.CSSProperties = {
+  backgroundColor: "var(--surface)",
+  border: "1px solid var(--border)",
+  borderRadius: 10,
+  padding: 20,
+};
+
+const sectionTitleStyle: React.CSSProperties = { margin: "0 0 4px", fontSize: 18 };
+const sectionDescStyle: React.CSSProperties = {
+  margin: "0 0 16px",
+  fontSize: 13,
+  color: "var(--text-secondary)",
+  lineHeight: 1.6,
+};
+
+/** 关于页内的法律条款入口行 */
+const legalRowStyle: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: 10,
+  width: "100%",
+  minHeight: 48,
+  padding: "10px 2px",
+  background: "none",
+  border: "none",
+  cursor: "pointer",
+  color: "var(--text)",
+  fontSize: 14,
+  textAlign: "left",
+};
+
+/** 读取当前版本：安卓壳取真实 versionName，浏览器预览用构建时注入的 gradle 版本 */
+function readAppVersion(): string {
+  const native = window.BNMBNative?.getAppVersion?.();
+  if (typeof native === "string" && native.trim() !== "") return native.trim();
+  return typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "";
+}
+
+/** 列表入口图标底座 */
+function RowIcon({ children }: { children: React.ReactNode }) {
+  return (
+    <span
+      aria-hidden
+      style={{
+        width: 38,
+        height: 38,
+        borderRadius: 10,
+        backgroundColor: "var(--accent-bg)",
+        color: "var(--accent)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        flexShrink: 0,
+      }}
+    >
+      {children}
+    </span>
+  );
+}
+
+/** 列表入口：左侧图标、标题与说明，右侧状态与箭头 */
+function SettingsRow({
+  icon,
+  title,
+  desc,
+  trailing,
+  divider,
+  onClick,
+}: {
+  icon?: React.ReactNode;
+  title: string;
+  desc?: string;
+  trailing?: string;
+  divider?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 12,
+        width: "100%",
+        minHeight: 56,
+        padding: "12px 16px",
+        background: "none",
+        border: "none",
+        borderTop: divider ? "1px solid var(--border-muted)" : "none",
+        cursor: "pointer",
+        textAlign: "left",
+        color: "var(--text)",
+      }}
+    >
+      {icon}
+      <span style={{ flex: 1, minWidth: 0, display: "grid", gap: 2 }}>
+        <span style={{ fontSize: 15, fontWeight: 600 }}>{title}</span>
+        {desc && (
+          <span
+            style={{
+              fontSize: 12,
+              color: "var(--text-secondary)",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {desc}
+          </span>
+        )}
+      </span>
+      {trailing && (
+        <span style={{ fontSize: 13, color: "var(--text-tertiary)", flexShrink: 0 }}>
+          {trailing}
+        </span>
+      )}
+      <span aria-hidden style={{ fontSize: 16, color: "var(--text-tertiary)", flexShrink: 0 }}>
+        ›
+      </span>
+    </button>
+  );
+}
+
+/** 二级页面标题与返回 */
+function PageHeader({
+  title,
+  desc,
+  backLabel,
+  onBack,
+}: {
+  title: string;
+  desc?: string;
+  backLabel?: string;
+  onBack: () => void;
+}) {
+  return (
+    <div style={{ display: "grid", gap: 4 }}>
+      <button
+        onClick={onBack}
+        style={{
+          justifySelf: "start",
+          border: "none",
+          background: "none",
+          color: "var(--accent)",
+          cursor: "pointer",
+          fontSize: 14,
+          padding: 0,
+        }}
+      >
+        ← {backLabel ?? "返回设置"}
+      </button>
+      <h2 style={{ margin: "6px 0 0", fontSize: 22 }}>{title}</h2>
+      {desc && (
+        <p style={{ margin: 0, fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.6 }}>
+          {desc}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** 设置页：练习模式 + 界面外观 + 音量控制 + AI 接入 + 做题偏好（立即生效） */
 export default function SettingsScreen({
   themeMode,
@@ -337,7 +499,19 @@ export default function SettingsScreen({
   onFontChange,
   onOpenUpdate,
 }: SettingsScreenProps) {
-  const [page, setPage] = useState<"main" | "appearance" | "volume" | "tts" | "about">("main");
+  const [page, setPage] = useState<
+    | "main"
+    | "profile"
+    | "practice"
+    | "general"
+    | "notifications"
+    | "appearance"
+    | "volume"
+    | "tts"
+    | "about"
+  >("main");
+  /** 关于页内打开的用户协议 / 隐私政策 */
+  const [legalDoc, setLegalDoc] = useState<LegalDocument["id"] | null>(null);
   const [mode, setMode] = useState<PracticeMode | undefined>(
     () => loadProgress().practiceMode,
   );
@@ -493,24 +667,265 @@ export default function SettingsScreen({
     setTtsMessage(null);
   };
 
-  if (page === "about") {
+  if (page === "profile") {
     return (
       <div style={{ display: "grid", gap: 16 }}>
-        <BackToSettings onClick={() => setPage("main")} />
+        <PageHeader
+          title="个人中心"
+          desc="账户与云同步、个人资料与学习统计；资料会随云端账号同步到其他设备。"
+          onBack={() => setPage("main")}
+        />
+        <AccountSettings />
+        <ProfilePage />
+      </div>
+    );
+  }
+
+  if (page === "practice") {
+    return (
+      <div style={{ display: "grid", gap: 16 }}>
+        <PageHeader
+          title="练习偏好设置"
+          desc="练习模式与题目显示选项，修改后立即生效。"
+          onBack={() => setPage("main")}
+        />
+        <section style={cardStyle}>
+          <h2 style={sectionTitleStyle}>练习模式</h2>
+          <p style={sectionDescStyle}>
+            点击即可切换，历史成绩与形态掌握进度不受影响。
+          </p>
+          <ModeCards current={mode} onPick={pick} />
+        </section>
+
+        <section style={cardStyle}>
+          <h2 style={sectionTitleStyle}>做题偏好</h2>
+          <p style={sectionDescStyle}>
+            控制题目界面显示的提示，默认全部开启；修改后从主页重新进入练习即生效。
+          </p>
+          {PREF_ITEMS.map((item) => (
+            <label
+              key={item.key}
+              style={{
+                display: "flex",
+                alignItems: "flex-start",
+                gap: 12,
+                padding: "12px 0",
+                borderTop: "1px solid var(--border-muted)",
+                cursor: "pointer",
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={prefs[item.key]}
+                onChange={(e) => togglePref(item.key, e.target.checked)}
+                style={{
+                  marginTop: 3,
+                  width: 18,
+                  height: 18,
+                  accentColor: "var(--accent)",
+                  cursor: "pointer",
+                }}
+              />
+              <span>
+                <span style={{ fontSize: 15, fontWeight: 600 }}>{item.title}</span>
+                <span
+                  style={{
+                    display: "block",
+                    fontSize: 13,
+                    color: "var(--text-secondary)",
+                    marginTop: 2,
+                  }}
+                >
+                  {item.desc}
+                </span>
+              </span>
+            </label>
+          ))}
+        </section>
+      </div>
+    );
+  }
+
+  if (page === "general") {
+    const version = readAppVersion();
+    return (
+      <div style={{ display: "grid", gap: 16 }}>
+        <PageHeader
+          title="通用设置"
+          desc="界面外观、字体、声音与朗读设置。"
+          onBack={() => setPage("main")}
+        />
+        <section style={{ ...cardStyle, padding: 0, overflow: "hidden" }}>
+          <SettingsRow
+            icon={
+              <RowIcon>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden>
+                  <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="1.8" />
+                  <path d="M12 3.5v17" stroke="currentColor" strokeWidth="1.8" opacity=".35" />
+                  <path
+                    d="M12 3.5a8.5 8.5 0 0 1 0 17z"
+                    fill="currentColor"
+                    opacity=".18"
+                  />
+                </svg>
+              </RowIcon>
+            }
+            title="界面外观"
+            desc="浅色 / 深色 / 跟随系统，内置字体"
+            trailing={THEME_LABELS[themeMode]}
+            onClick={() => setPage("appearance")}
+          />
+          <SettingsRow
+            divider
+            icon={
+              <RowIcon>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden>
+                  <path d="M4 9h10M18 9h2M4 15h4M12 15h8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                  <circle cx="16" cy="9" r="2.2" stroke="currentColor" strokeWidth="1.8" />
+                  <circle cx="10" cy="15" r="2.2" stroke="currentColor" strokeWidth="1.8" />
+                </svg>
+              </RowIcon>
+            }
+            title="声音"
+            desc="答题反馈提示音与音量"
+            trailing={soundVolume === 0 ? "静音" : `${Math.round(soundVolume * 100)}%`}
+            onClick={() => setPage("volume")}
+          />
+          <SettingsRow
+            divider
+            icon={
+              <RowIcon>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden>
+                  <path
+                    d="M4 9.5v5a1 1 0 0 0 1 1h2.6L12 19V5L7.6 8.5H5a1 1 0 0 0-1 1z"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    strokeLinejoin="round"
+                  />
+                  <path d="M15.5 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+                </svg>
+              </RowIcon>
+            }
+            title="朗读（TTS）"
+            desc="本地离线朗读或云端 AI 语音"
+            trailing={isTtsReady(tts) ? "已启用" : "未启用"}
+            onClick={() => setPage("tts")}
+          />
+        </section>
+
+        <p style={{ margin: 0, fontSize: 12, color: "var(--text-tertiary)", textAlign: "center" }}>
+          变にまび{version ? ` v${version}` : ""}
+        </p>
+      </div>
+    );
+  }
+
+  if (page === "notifications") {
+    return (
+      <div style={{ display: "grid", gap: 16 }}>
+        <PageHeader
+          title="通知与提醒"
+          desc="连胜快断时智能提醒你，也可以自己添加提醒时间。"
+          onBack={() => setPage("main")}
+        />
+        <NotificationSettings />
+      </div>
+    );
+  }
+
+  if (page === "about") {
+    const version = readAppVersion();
+    return (
+      <div style={{ display: "grid", gap: 16 }}>
+        <PageHeader title="关于" onBack={() => setPage("main")} />
+
         <section
           style={{
-            backgroundColor: "var(--surface)",
-            border: "1px solid var(--border)",
-            borderRadius: 8,
-            padding: 24,
+            ...cardStyle,
+            display: "grid",
+            justifyItems: "center",
+            textAlign: "center",
+            gap: 6,
+            padding: "24px 20px",
           }}
         >
-          <h2 style={{ margin: "0 0 4px", fontSize: 20 }}>关于我</h2>
-          <p style={{ margin: 0, fontSize: 14, color: "var(--text-secondary)" }}>
-            账号身份、个人资料与学习统计；资料会随云端账号同步到其他设备。
-          </p>
+          <img
+            src={appIconUrl}
+            alt="应用图标"
+            width={64}
+            height={64}
+            style={{ borderRadius: 16, display: "block" }}
+          />
+          <div style={{ fontSize: 20, fontWeight: 700, marginTop: 4 }}>变にまび</div>
+          <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>天天变，烦不烦？</div>
+          {version && (
+            <span
+              style={{
+                marginTop: 4,
+                fontSize: 12,
+                color: "var(--text-secondary)",
+                border: "1px solid var(--border)",
+                borderRadius: 999,
+                padding: "2px 12px",
+              }}
+            >
+              版本 v{version}
+            </span>
+          )}
         </section>
-        <ProfilePage />
+
+        <section style={cardStyle}>
+          <h2 style={sectionTitleStyle}>开发者与反馈</h2>
+          <p style={sectionDescStyle}>关注开发者、反馈问题或加入交流群。</p>
+          <div style={{ display: "grid" }}>
+            {DEVELOPER_LINKS.map((link, index) => (
+              <a
+                key={link.href}
+                href={link.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 10,
+                  padding: "12px 2px",
+                  borderTop: index ? "1px solid var(--border-muted)" : "none",
+                  textDecoration: "none",
+                  color: "var(--text)",
+                  fontSize: 14,
+                }}
+              >
+                <span style={{ minWidth: 0, wordBreak: "break-word" }}>{link.label}</span>
+                <span style={{ color: "var(--text-tertiary)", flexShrink: 0 }}>↗</span>
+              </a>
+            ))}
+          </div>
+        </section>
+
+        <section style={cardStyle}>
+          <h2 style={sectionTitleStyle}>法律条款</h2>
+          <div style={{ display: "grid", marginTop: 8 }}>
+            <button
+              type="button"
+              onClick={() => setLegalDoc("terms")}
+              style={legalRowStyle}
+            >
+              <span>用户协议</span>
+              <span style={{ color: "var(--text-tertiary)" }}>›</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setLegalDoc("privacy")}
+              style={{ ...legalRowStyle, borderTop: "1px solid var(--border-muted)" }}
+            >
+              <span>隐私政策</span>
+              <span style={{ color: "var(--text-tertiary)" }}>›</span>
+            </button>
+          </div>
+        </section>
+
+        {legalDoc && <LegalDialog doc={legalDoc} onClose={() => setLegalDoc(null)} />}
       </div>
     );
   }
@@ -518,32 +933,21 @@ export default function SettingsScreen({
   if (page === "appearance") {
     return (
       <div style={{ display: "grid", gap: 16 }}>
-        <BackToSettings onClick={() => setPage("main")} />
-        <section
-          style={{
-            backgroundColor: "var(--surface)",
-            border: "1px solid var(--border)",
-            borderRadius: 8,
-            padding: 24,
-          }}
-        >
-          <h2 style={{ margin: "0 0 4px", fontSize: 20 }}>界面外观</h2>
-          <p style={{ margin: "0 0 16px", fontSize: 14, color: "var(--text-secondary)" }}>
-            选择应用配色，修改立即生效；「跟随系统」会随设备深浅色设置自动切换。
-          </p>
+        <PageHeader
+          title="界面外观"
+          desc="选择应用配色，修改立即生效；「跟随系统」会随设备深浅色设置自动切换。"
+          backLabel="返回通用设置"
+          onBack={() => setPage("general")}
+        />
+        <section style={cardStyle}>
+          <h2 style={sectionTitleStyle}>颜色模式</h2>
+          <p style={sectionDescStyle}>三种方案随时切换，预览仅用于展示效果。</p>
           <AppearanceCards current={themeMode} onPick={onThemeChange} />
         </section>
 
-        <section
-          style={{
-            backgroundColor: "var(--surface)",
-            border: "1px solid var(--border)",
-            borderRadius: 8,
-            padding: 24,
-          }}
-        >
-          <h2 style={{ margin: "0 0 4px", fontSize: 20 }}>字体</h2>
-          <p style={{ margin: "0 0 16px", fontSize: 14, color: "var(--text-secondary)" }}>
+        <section style={cardStyle}>
+          <h2 style={sectionTitleStyle}>字体</h2>
+          <p style={sectionDescStyle}>
             开启后整个应用使用内置的思源宋体（Noto Serif SC），离线可用；关闭则使用系统默认字体。
           </p>
           <label
@@ -575,19 +979,15 @@ export default function SettingsScreen({
     const percent = Math.round(soundVolume * 100);
     return (
       <div style={{ display: "grid", gap: 16 }}>
-        <BackToSettings onClick={() => setPage("main")} />
-        <section
-          style={{
-            backgroundColor: "var(--surface)",
-            border: "1px solid var(--border)",
-            borderRadius: 8,
-            padding: 24,
-          }}
-        >
-          <h2 style={{ margin: "0 0 4px", fontSize: 20 }}>音量控制</h2>
-          <p style={{ margin: "0 0 16px", fontSize: 14, color: "var(--text-secondary)" }}>
-            控制答对、答错与完成训练时的提示音音量，修改立即生效；拖到最左边即静音。
-          </p>
+        <PageHeader
+          title="声音"
+          desc="控制答对、答错与完成训练时的提示音音量，修改立即生效。"
+          backLabel="返回通用设置"
+          onBack={() => setPage("general")}
+        />
+        <section style={cardStyle}>
+          <h2 style={sectionTitleStyle}>提示音音量</h2>
+          <p style={sectionDescStyle}>拖到最左边即静音，设置会保存在本机。</p>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <input
               type="range"
@@ -643,18 +1043,15 @@ export default function SettingsScreen({
     const localUsable = isAndroidTtsUsable(androidStatus);
     return (
       <div style={{ display: "grid", gap: 16 }}>
-        <BackToSettings onClick={() => setPage("main")} />
-        <section
-          style={{
-            backgroundColor: "var(--surface)",
-            border: "1px solid var(--border)",
-            borderRadius: 8,
-            padding: 24,
-          }}
-        >
-          <h2 style={{ margin: "0 0 4px", fontSize: 20 }}>朗读（TTS）</h2>
-          <p style={{ margin: "0 0 16px", fontSize: 14, color: "var(--text-secondary)" }}>
-            安卓本地 TTS 使用系统引擎离线朗读，可用时默认开启；也可切换 OpenAI 兼容接口与 ElevenLabs / MiniMax / 通义千问 等云端 AI 服务。题目出现时自动朗读题面一次，答对后再朗读正确答案。
+        <PageHeader
+          title="朗读（TTS）"
+          desc="题目出现时自动朗读题面一次，答对后再朗读正确答案。"
+          backLabel="返回通用设置"
+          onBack={() => setPage("general")}
+        />
+        <section style={cardStyle}>
+          <p style={{ margin: "0 0 16px", fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.6 }}>
+            安卓本地 TTS 使用系统引擎离线朗读，可用时默认开启；也可切换 OpenAI 兼容接口与 ElevenLabs / MiniMax / 通义千问 等云端 AI 服务。
           </p>
 
           <div style={{ display: "grid", gap: 12 }}>
@@ -893,244 +1290,139 @@ export default function SettingsScreen({
     );
   }
 
+  const version = readAppVersion();
+  const nickname = loadProgress().profile.nickname;
+  const reminderMode = loadReminderConfig().mode;
+
   return (
     <div style={{ display: "grid", gap: 16 }}>
-      <AccountSettings />
-
-      <section
-        style={{
-          backgroundColor: "var(--surface)",
-          border: "1px solid var(--border)",
-          borderRadius: 8,
-          padding: 24,
-        }}
-      >
-        <h2 style={{ margin: "0 0 4px", fontSize: 20 }}>关于我</h2>
-        <p style={{ margin: "0 0 16px", fontSize: 14, color: "var(--text-secondary)" }}>
-          昵称、头像、性别、地区、JLPT 等级、联系方式与学习统计。
-        </p>
-        <button
-          onClick={() => setPage("about")}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            width: "100%",
-            textAlign: "left",
-            cursor: "pointer",
-            backgroundColor: "var(--surface)",
-            border: "1px solid var(--border)",
-            borderRadius: 8,
-            padding: "14px 18px",
-            color: "var(--text)",
-            fontSize: 15,
-          }}
-        >
-          <span>个人资料与统计</span>
-          <span style={{ color: "var(--text-secondary)" }}>
-            {loadProgress().profile.nickname} ›
-          </span>
-        </button>
+      <section style={{ ...cardStyle, padding: 0, overflow: "hidden" }}>
+        <SettingsRow
+          icon={
+            <RowIcon>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden>
+                <circle cx="12" cy="8" r="3.4" stroke="currentColor" strokeWidth="1.8" />
+                <path
+                  d="M5 19.5c0-3.3 3.1-5.3 7-5.3s7 2 7 5.3"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </RowIcon>
+          }
+          title="个人中心"
+          desc="账户与云同步 · 个人资料与学习统计"
+          trailing={nickname}
+          onClick={() => setPage("profile")}
+        />
+        <SettingsRow
+          divider
+          icon={
+            <RowIcon>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden>
+                <path
+                  d="M4 7h4.5M13.5 7H20M4 12h8.5M17.5 12H20M4 17h2.5M11.5 17H20"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                />
+                <circle cx="11" cy="7" r="2" stroke="currentColor" strokeWidth="1.8" />
+                <circle cx="15" cy="12" r="2" stroke="currentColor" strokeWidth="1.8" />
+                <circle cx="9" cy="17" r="2" stroke="currentColor" strokeWidth="1.8" />
+              </svg>
+            </RowIcon>
+          }
+          title="练习偏好设置"
+          desc="练习模式 · 做题偏好"
+          onClick={() => setPage("practice")}
+        />
+        <SettingsRow
+          divider
+          icon={
+            <RowIcon>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden>
+                <circle cx="12" cy="12" r="3.2" stroke="currentColor" strokeWidth="1.8" />
+                <path
+                  d="M12 3.5v2.2M12 18.3v2.2M4.9 7.6l1.9 1.1M17.2 15.3l1.9 1.1M4.9 16.4l1.9-1.1M17.2 8.7l1.9-1.1"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </RowIcon>
+          }
+          title="通用设置"
+          desc="界面外观 · 声音 · 朗读（TTS）"
+          onClick={() => setPage("general")}
+        />
+        <SettingsRow
+          divider
+          icon={
+            <RowIcon>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden>
+                <path
+                  d="M12 4a5 5 0 0 0-5 5v3.1l-1.5 3.1a1 1 0 0 0 .9 1.5h11.2a1 1 0 0 0 .9-1.5L17 12.1V9a5 5 0 0 0-5-5z"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinejoin="round"
+                />
+                <path d="M10 19.2a2 2 0 0 0 4 0" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+              </svg>
+            </RowIcon>
+          }
+          title="通知与提醒"
+          desc="智能连胜提醒 · 自选提醒时间"
+          trailing={REMINDER_MODE_LABELS[reminderMode]}
+          onClick={() => setPage("notifications")}
+        />
       </section>
 
-      <section
-        style={{
-          backgroundColor: "var(--surface)",
-          border: "1px solid var(--border)",
-          borderRadius: 8,
-          padding: 24,
-        }}
-      >
-        <h2 style={{ margin: "0 0 4px", fontSize: 20 }}>练习模式</h2>
-        <p style={{ margin: "0 0 16px", fontSize: 14, color: "var(--text-secondary)" }}>
-          点击即可切换，立即生效；历史成绩与形态掌握进度不受影响。
-        </p>
-        <ModeCards current={mode} onPick={pick} />
-      </section>
-
-      <section
-        style={{
-          backgroundColor: "var(--surface)",
-          border: "1px solid var(--border)",
-          borderRadius: 8,
-          padding: 24,
-        }}
-      >
-        <h2 style={{ margin: "0 0 4px", fontSize: 20 }}>界面外观</h2>
-        <p style={{ margin: "0 0 16px", fontSize: 14, color: "var(--text-secondary)" }}>
-          浅色 / 深色 / 跟随系统，修改立即生效。
-        </p>
-        <button
-          onClick={() => setPage("appearance")}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            width: "100%",
-            textAlign: "left",
-            cursor: "pointer",
-            backgroundColor: "var(--surface)",
-            border: "1px solid var(--border)",
-            borderRadius: 8,
-            padding: "14px 18px",
-            color: "var(--text)",
-            fontSize: 15,
-          }}
-        >
-          <span>外观模式</span>
-          <span style={{ color: "var(--text-secondary)" }}>
-            {THEME_LABELS[themeMode]} ›
-          </span>
-        </button>
-      </section>
-
-      <section
-        style={{
-          backgroundColor: "var(--surface)",
-          border: "1px solid var(--border)",
-          borderRadius: 8,
-          padding: 24,
-        }}
-      >
-        <h2 style={{ margin: "0 0 4px", fontSize: 20 }}>声音</h2>
-        <p style={{ margin: "0 0 16px", fontSize: 14, color: "var(--text-secondary)" }}>
-          答题反馈提示音，音量可随时调整。
-        </p>
-        <button
-          onClick={() => setPage("volume")}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            width: "100%",
-            textAlign: "left",
-            cursor: "pointer",
-            backgroundColor: "var(--surface)",
-            border: "1px solid var(--border)",
-            borderRadius: 8,
-            padding: "14px 18px",
-            color: "var(--text)",
-            fontSize: 15,
-          }}
-        >
-          <span>音量控制</span>
-          <span style={{ color: "var(--text-secondary)" }}>
-            {soundVolume === 0 ? "静音" : `${Math.round(soundVolume * 100)}%`} ›
-          </span>
-        </button>
-      </section>
-
-      <section
-        style={{
-          backgroundColor: "var(--surface)",
-          border: "1px solid var(--border)",
-          borderRadius: 8,
-          padding: 24,
-        }}
-      >
-        <h2 style={{ margin: "0 0 4px", fontSize: 20 }}>AI 接入</h2>
-        <p style={{ margin: "0 0 16px", fontSize: 14, color: "var(--text-secondary)" }}>
-          接入你自己的第三方 AI 服务，配置只保存在本设备。
-        </p>
-        <button
-          onClick={() => setPage("tts")}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            width: "100%",
-            textAlign: "left",
-            cursor: "pointer",
-            backgroundColor: "var(--surface)",
-            border: "1px solid var(--border)",
-            borderRadius: 8,
-            padding: "14px 18px",
-            color: "var(--text)",
-            fontSize: 15,
-          }}
-        >
-          <span>朗读（TTS）</span>
-          <span style={{ color: "var(--text-secondary)" }}>
-            {isTtsReady(tts) ? "已启用" : "未配置"} ›
-          </span>
-        </button>
-      </section>
-
-      <section
-        style={{
-          backgroundColor: "var(--surface)",
-          border: "1px solid var(--border)",
-          borderRadius: 8,
-          padding: 24,
-        }}
-      >
-        <h2 style={{ margin: "0 0 4px", fontSize: 20 }}>做题偏好</h2>
-        <p style={{ margin: "0 0 8px", fontSize: 14, color: "var(--text-secondary)" }}>
-          控制题目界面显示的提示，默认全部开启；修改后从主页重新进入练习即生效。
-        </p>
-        {PREF_ITEMS.map((item) => (
-          <label
-            key={item.key}
-            style={{
-              display: "flex",
-              alignItems: "flex-start",
-              gap: 12,
-              padding: "12px 0",
-              borderTop: "1px solid var(--border-muted)",
-              cursor: "pointer",
-            }}
-          >
-            <input
-              type="checkbox"
-              checked={prefs[item.key]}
-              onChange={(e) => togglePref(item.key, e.target.checked)}
-              style={{
-                marginTop: 3,
-                width: 18,
-                height: 18,
-                accentColor: "var(--accent)",
-                cursor: "pointer",
-              }}
-            />
-            <span>
-              <span style={{ fontSize: 15, fontWeight: 600 }}>{item.title}</span>
-              <span style={{ display: "block", fontSize: 13, color: "var(--text-secondary)", marginTop: 2 }}>
-                {item.desc}
-              </span>
-            </span>
-          </label>
-        ))}
-      </section>
-
-      {onOpenUpdate && (
-        <section
-          style={{
-            backgroundColor: "var(--surface)",
-            border: "1px solid var(--border)",
-            borderRadius: 8,
-            padding: 24,
-          }}
-        >
-          <h2 style={{ margin: "0 0 4px", fontSize: 20 }}>版本更新</h2>
-          <p style={{ margin: "0 0 16px", fontSize: 14, color: "var(--text-secondary)" }}>
-            检查 GitHub 与 Gitee 镜像上的最新发行版，发现新版本可直接下载安装。
-          </p>
-          <button
+      <section style={{ ...cardStyle, padding: 0, overflow: "hidden" }}>
+        {onOpenUpdate && (
+          <SettingsRow
+            icon={
+              <RowIcon>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden>
+                  <path
+                    d="M20 12a8 8 0 1 1-2.3-5.6"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M20 4.5V9h-4.5"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </RowIcon>
+            }
+            title="检查更新"
+            desc="从 GitHub / Gitee 获取最新版本"
             onClick={onOpenUpdate}
-            style={{
-              cursor: "pointer",
-              backgroundColor: "var(--surface)",
-              border: "1px solid var(--border)",
-              borderRadius: 6,
-              padding: "10px 18px",
-              fontSize: 15,
-              color: "var(--text)",
-            }}
-          >
-            检查更新
-          </button>
-        </section>
-      )}
+          />
+        )}
+        <SettingsRow
+          divider={!!onOpenUpdate}
+          icon={
+            <RowIcon>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden>
+                <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="1.8" />
+                <path d="M12 11v5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                <circle cx="12" cy="8" r="1" fill="currentColor" />
+              </svg>
+            </RowIcon>
+          }
+          title="关于"
+          desc="开发者与反馈 · 用户协议与隐私政策"
+          trailing={version ? `v${version}` : undefined}
+          onClick={() => setPage("about")}
+        />
+      </section>
     </div>
   );
 }
+

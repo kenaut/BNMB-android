@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { CONJUGATABLE_FORMS, FORM_LABELS } from "../domain/conjugate";
+import { conjugate, CONJUGATABLE_FORMS, FORM_LABELS, type ConjugatableFormId } from "../domain/conjugate";
 import { verbs } from "../data/verbs";
 import { loadProgress } from "../storage/persistence";
-import type { UserProgress } from "../storage/progress";
+import type { RecentResult, RecentResultQuestion, UserProgress } from "../storage/progress";
 import { formatClock, formatPercent } from "../training/format";
 import RubyText from "./RubyText";
 import DataSettings from "./DataSettings";
@@ -12,6 +12,7 @@ const verbById = new Map(verbs.map((v) => [v.id, v]));
 /** 学习进度：总体统计（含连续学习）+ 分形态正确率 + 弱项动词 + 历史成绩 + 数据管理 */
 export default function StatsScreen() {
   const [progress, setProgress] = useState<UserProgress>(() => loadProgress());
+  const [selected, setSelected] = useState<RecentResult | null>(null);
   const refresh = () => setProgress(loadProgress());
 
   const accuracy = progress.totalQuestions === 0 ? 0 : progress.correctAnswers / progress.totalQuestions;
@@ -111,19 +112,16 @@ export default function StatsScreen() {
 
       <section style={cardStyle}>
         <h3 style={sectionTitleStyle}>最近成绩</h3>
+        <p style={{ margin: "-4px 0 10px", fontSize: 13, color: "var(--text-tertiary)" }}>
+          点击任意一局可查看逐题作答与答案
+        </p>
         <div style={{ display: "grid", gap: 6 }}>
           {progress.recentResults.slice(0, 10).map((r, i) => (
-            <div
+            <button
               key={`${r.date}-${i}`}
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                gap: 8,
-                flexWrap: "wrap",
-                padding: "6px 0",
-                borderBottom: "1px solid var(--border-muted)",
-                fontVariantNumeric: "tabular-nums",
-              }}
+              type="button"
+              onClick={() => setSelected(r)}
+              style={resultRowStyle}
             >
               <span style={{ color: "var(--text-secondary)" }}>{r.date}</span>
               <span>
@@ -133,13 +131,16 @@ export default function StatsScreen() {
                 <span style={{ color: "var(--text-secondary)", marginLeft: 8 }}>
                   {r.correctAnswers}/{r.totalQuestions} 题 · {formatClock(r.elapsedMs)}
                 </span>
+                <span style={{ color: "var(--text-tertiary)", marginLeft: 8 }}>›</span>
               </span>
-            </div>
+            </button>
           ))}
         </div>
       </section>
 
       <DataSettings onChanged={refresh} />
+
+      {selected && <RecentResultDialog result={selected} onClose={() => setSelected(null)} />}
     </div>
   );
 }
@@ -194,6 +195,198 @@ function AccuracyBar({
         <b style={{ color }}>{percent}%</b>
         <span style={{ color: "var(--text-tertiary)" }}>（{correct}/{attempts}）</span>
       </span>
+    </div>
+  );
+}
+
+const resultRowStyle: React.CSSProperties = {
+  width: "100%",
+  display: "flex",
+  justifyContent: "space-between",
+  gap: 8,
+  flexWrap: "wrap",
+  padding: "8px 4px",
+  border: "none",
+  borderBottom: "1px solid var(--border-muted)",
+  background: "none",
+  color: "inherit",
+  font: "inherit",
+  textAlign: "left",
+  cursor: "pointer",
+  fontVariantNumeric: "tabular-nums",
+};
+
+const overlayStyle: React.CSSProperties = {
+  position: "fixed",
+  inset: 0,
+  backgroundColor: "var(--overlay)",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  padding: 16,
+  zIndex: 60,
+};
+
+const dialogStyle: React.CSSProperties = {
+  width: "100%",
+  maxWidth: 560,
+  maxHeight: "82vh",
+  overflowY: "auto",
+  backgroundColor: "var(--surface)",
+  border: "1px solid var(--border)",
+  borderRadius: 10,
+  padding: 20,
+};
+
+const closeButtonStyle: React.CSSProperties = {
+  border: "none",
+  background: "none",
+  color: "var(--text-secondary)",
+  fontSize: 18,
+  cursor: "pointer",
+  padding: 4,
+  lineHeight: 1,
+};
+
+const detailRowStyle: React.CSSProperties = {
+  border: "1px solid var(--border-muted)",
+  borderRadius: 8,
+  padding: "10px 12px",
+  backgroundColor: "var(--surface-subtle)",
+};
+
+const detailLabelStyle: React.CSSProperties = {
+  color: "var(--text-tertiary)",
+  fontSize: 12,
+  marginRight: 8,
+  display: "inline-block",
+  minWidth: 56,
+};
+
+const detailMetaStyle: React.CSSProperties = {
+  color: "var(--text-secondary)",
+  fontSize: 13,
+  marginLeft: 6,
+};
+
+const badgeStyle: React.CSSProperties = {
+  fontSize: 12,
+  fontWeight: 600,
+  borderRadius: 10,
+  padding: "1px 8px",
+};
+
+const correctBadgeStyle: React.CSSProperties = {
+  ...badgeStyle,
+  color: "var(--success)",
+  backgroundColor: "var(--success-bg)",
+};
+
+const wrongBadgeStyle: React.CSSProperties = {
+  ...badgeStyle,
+  color: "var(--danger)",
+  backgroundColor: "var(--danger-bg)",
+};
+
+/** 单局成绩详情：逐题展示题目、用户作答、正确答案与对错 */
+function RecentResultDialog({ result, onClose }: { result: RecentResult; onClose: () => void }) {
+  const details = result.details ?? [];
+  return (
+    <div style={overlayStyle} className="overlay-fade" role="presentation" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="训练成绩详情"
+        className="modal-pop"
+        style={dialogStyle}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
+          <div>
+            <h3 style={{ margin: 0, fontSize: 17 }}>{result.date} 训练成绩</h3>
+            <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--text-secondary)" }}>
+              {result.correctAnswers}/{result.totalQuestions} 题 · 正确率 {formatPercent(result.accuracy)} · 用时{" "}
+              {formatClock(result.elapsedMs)}
+            </p>
+          </div>
+          <button type="button" onClick={onClose} aria-label="关闭成绩详情" style={closeButtonStyle}>
+            ✕
+          </button>
+        </div>
+
+        {details.length === 0 ? (
+          <p style={{ margin: "16px 0 0", color: "var(--text-secondary)", fontSize: 14 }}>
+            该局为旧版本记录，暂无逐题明细。
+          </p>
+        ) : (
+          <div style={{ display: "grid", gap: 10, marginTop: 16 }}>
+            {details.map((d, i) => (
+              <DetailRow key={`${d.verbId}-${d.form}-${i}`} index={i} detail={d} />
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** 单题明细：题目 / 用户答案 / 正确答案 / 对错 */
+function DetailRow({ index, detail }: { index: number; detail: RecentResultQuestion }) {
+  const verb = verbById.get(detail.verbId);
+  const formLabel = FORM_LABELS[detail.form as ConjugatableFormId] ?? detail.form;
+  const conjugated =
+    verb && CONJUGATABLE_FORMS.includes(detail.form as ConjugatableFormId)
+      ? conjugate(verb, detail.form as ConjugatableFormId)
+      : null;
+
+  let questionNode: React.ReactNode = detail.verbId;
+  let answerNode: React.ReactNode = "—";
+  if (verb) {
+    if (detail.direction === "forward") {
+      questionNode = (
+        <>
+          <RubyText kanji={verb.kanji} kana={verb.kana} />
+          <span style={detailMetaStyle}>→ {formLabel}</span>
+        </>
+      );
+      answerNode = conjugated ? (
+        <RubyText kanji={conjugated.kanji} kana={conjugated.kana} />
+      ) : (
+        "—"
+      );
+    } else {
+      questionNode = (
+        <>
+          {conjugated ? <RubyText kanji={conjugated.kanji} kana={conjugated.kana} /> : formLabel}
+          <span style={detailMetaStyle}>→ 辞书形</span>
+        </>
+      );
+      answerNode = <RubyText kanji={verb.kanji} kana={verb.kana} />;
+    }
+  }
+
+  return (
+    <div style={detailRowStyle}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+        <span style={{ fontSize: 13, color: "var(--text-tertiary)" }}>第 {index + 1} 题</span>
+        <span style={detail.correct ? correctBadgeStyle : wrongBadgeStyle}>
+          {detail.correct ? "✓ 正确" : "✗ 错误"}
+        </span>
+      </div>
+      <div style={{ display: "grid", gap: 4, fontSize: 15 }}>
+        <div>
+          <span style={detailLabelStyle}>题目</span>
+          {questionNode}
+        </div>
+        <div>
+          <span style={detailLabelStyle}>你的答案</span>
+          {detail.userAnswer ?? "未记录"}
+        </div>
+        <div>
+          <span style={detailLabelStyle}>正确答案</span>
+          {answerNode}
+        </div>
+      </div>
     </div>
   );
 }

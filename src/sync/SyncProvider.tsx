@@ -350,7 +350,8 @@ export function SyncProvider({ children }: { children: ReactNode }) {
 
         // A. 保留本地：以本机完整聚合值覆盖云端对应数据
         const progress = loadProgress();
-        const aggregate = deviceStatsFromProgress(progress);
+        // 每日 XP 只存在于设备贡献值中，覆盖时延续本设备已有的每日记录
+        const aggregate = deviceStatsFromProgress(progress, loadDeviceStats()?.xpDaily ?? {});
         const snapshot = buildSnapshot(
           progress,
           aggregate,

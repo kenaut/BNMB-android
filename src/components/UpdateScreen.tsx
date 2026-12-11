@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 interface SourceStatus {
   name: "github" | "gitee";
@@ -48,6 +48,193 @@ function formatSize(bytes?: number) {
   if (!bytes) return "";
   const mb = bytes / 1024 / 1024;
   return mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.round(bytes / 1024)} KB`;
+}
+
+const INLINE_PATTERN = /\[([^\]]+)\]\(([^)\s]+)\)|\*\*([^*]+)\*\*|`([^`]+)`/g;
+
+/** 行内 Markdown：链接、加粗、行内代码 */
+function renderInline(text: string, keyPrefix: string): ReactNode[] {
+  const nodes: ReactNode[] = [];
+  let lastIndex = 0;
+  INLINE_PATTERN.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = INLINE_PATTERN.exec(text)) !== null) {
+    if (match.index > lastIndex) nodes.push(text.slice(lastIndex, match.index));
+    const key = `${keyPrefix}-${match.index}`;
+    if (match[1] !== undefined) {
+      nodes.push(
+        <a
+          key={key}
+          href={match[2]}
+          target="_blank"
+          rel="noreferrer"
+          style={{ color: "var(--accent)", textDecoration: "underline" }}
+        >
+          {match[1]}
+        </a>,
+      );
+    } else if (match[3] !== undefined) {
+      nodes.push(<strong key={key}>{match[3]}</strong>);
+    } else if (match[4] !== undefined) {
+      nodes.push(
+        <code key={key} style={inlineCodeStyle}>
+          {match[4]}
+        </code>,
+      );
+    }
+    lastIndex = INLINE_PATTERN.lastIndex;
+  }
+  if (lastIndex < text.length) nodes.push(text.slice(lastIndex));
+  return nodes;
+}
+
+/**
+ * 把发行说明里的 Markdown 渲染成可读内容。
+ * 只支持更新日志常用的语法：标题、列表、引用、分隔线、代码块、加粗/链接/行内代码，
+ * 不引入额外依赖，避免为一段日志增加打包体积。
+ */
+function renderMarkdown(source: string): ReactNode[] {
+  const lines = source.replace(/\r\n?/g, "\n").split("\n");
+  const blocks: ReactNode[] = [];
+  let paragraph: string[] = [];
+  let listItems: string[] = [];
+  let listOrdered = false;
+  let codeLines: string[] | null = null;
+
+  const flushParagraph = () => {
+    if (!paragraph.length) return;
+    const key = `p-${blocks.length}`;
+    const content: ReactNode[] = [];
+    paragraph.forEach((line, index) => {
+      if (index > 0) content.push(<br key={`${key}-br-${index}`} />);
+      content.push(...renderInline(line, `${key}-${index}`));
+    });
+    blocks.push(
+      <p key={key} style={mdParagraphStyle}>
+        {content}
+      </p>,
+    );
+    paragraph = [];
+  };
+
+  const flushList = () => {
+    if (!listItems.length) return;
+    const key = `list-${blocks.length}`;
+    const items = listItems.map((item, index) => (
+      <li key={`${key}-${index}`} style={mdListItemStyle}>
+        {renderInline(item, `${key}-${index}`)}
+      </li>
+    ));
+    blocks.push(
+      listOrdered ? (
+        <ol key={key} style={mdListStyle}>
+          {items}
+        </ol>
+      ) : (
+        <ul key={key} style={mdListStyle}>
+          {items}
+        </ul>
+      ),
+    );
+    listItems = [];
+  };
+
+  for (const rawLine of lines) {
+    const line = rawLine.trimEnd();
+
+    if (codeLines) {
+      if (line.trim().startsWith("```")) {
+        blocks.push(
+          <pre key={`code-${blocks.length}`} style={mdPreStyle}>
+            <code>{codeLines.join("\n")}</code>
+          </pre>,
+        );
+        codeLines = null;
+      } else {
+        codeLines.push(rawLine);
+      }
+      continue;
+    }
+
+    if (line.trim().startsWith("```")) {
+      flushParagraph();
+      flushList();
+      codeLines = [];
+      continue;
+    }
+
+    if (!line.trim()) {
+      flushParagraph();
+      flushList();
+      continue;
+    }
+
+    const heading = /^(#{1,6})\s+(.*)$/.exec(line);
+    if (heading) {
+      flushParagraph();
+      flushList();
+      const level = heading[1].length;
+      const key = `heading-${blocks.length}`;
+      blocks.push(
+        <div
+          key={key}
+          style={{
+            ...mdHeadingStyle,
+            fontSize: level <= 2 ? 16 : level === 3 ? 15 : 14,
+            marginTop: blocks.length ? 12 : 0,
+          }}
+        >
+          {renderInline(heading[2], key)}
+        </div>,
+      );
+      continue;
+    }
+
+    if (/^(?:-{3,}|\*{3,}|_{3,})$/.test(line.trim())) {
+      flushParagraph();
+      flushList();
+      blocks.push(<hr key={`hr-${blocks.length}`} style={mdHrStyle} />);
+      continue;
+    }
+
+    const quote = /^>\s?(.*)$/.exec(line);
+    if (quote) {
+      flushParagraph();
+      flushList();
+      const key = `quote-${blocks.length}`;
+      blocks.push(
+        <blockquote key={key} style={mdQuoteStyle}>
+          {renderInline(quote[1], key)}
+        </blockquote>,
+      );
+      continue;
+    }
+
+    const unordered = /^[-*+]\s+(.*)$/.exec(line);
+    const ordered = /^\d+[.)]\s+(.*)$/.exec(line);
+    if (unordered || ordered) {
+      flushParagraph();
+      const isOrdered = Boolean(ordered);
+      if (listItems.length && listOrdered !== isOrdered) flushList();
+      listOrdered = isOrdered;
+      listItems.push((unordered ?? ordered)![1]);
+      continue;
+    }
+
+    flushList();
+    paragraph.push(line.trim());
+  }
+
+  flushParagraph();
+  flushList();
+  if (codeLines) {
+    blocks.push(
+      <pre key={`code-${blocks.length}`} style={mdPreStyle}>
+        <code>{codeLines.join("\n")}</code>
+      </pre>,
+    );
+  }
+  return blocks;
 }
 
 /** 版本更新：检查双镜像源、展示更新日志、下载并安装 */
@@ -193,20 +380,13 @@ export default function UpdateScreen({ onBack }: { onBack: () => void }) {
           <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 8 }}>
             {hasUpdate ? `发现新版本 v${latest}` : info?.ok ? "已是最新版本" : "更新日志"}
           </div>
-          <div
-            style={{
-              margin: 0,
-              fontSize: 13,
-              lineHeight: 1.7,
-              color: "var(--text-secondary)",
-              whiteSpace: "pre-wrap",
-              wordBreak: "break-word",
-              maxHeight: 260,
-              overflowY: "auto",
-            }}
-          >
-            {info?.changelog?.trim() || (checking ? "正在获取更新日志…" : "该版本未提供更新日志。")}
-          </div>
+          {info?.changelog?.trim() ? (
+            <div style={mdContainerStyle}>{renderMarkdown(info.changelog.trim())}</div>
+          ) : (
+            <div style={mdContainerStyle}>
+              {checking ? "正在获取更新日志…" : "该版本未提供更新日志。"}
+            </div>
+          )}
         </div>
 
         {notice && (
@@ -301,4 +481,61 @@ const btnStyle: CSSProperties = {
   backgroundColor: "var(--surface)",
   color: "var(--text)",
   cursor: "pointer",
+};
+
+const mdContainerStyle: CSSProperties = {
+  fontSize: 13,
+  lineHeight: 1.7,
+  color: "var(--text-secondary)",
+  wordBreak: "break-word",
+  maxHeight: 260,
+  overflowY: "auto",
+};
+
+const mdParagraphStyle: CSSProperties = { margin: "0 0 8px" };
+
+const mdListStyle: CSSProperties = {
+  margin: "0 0 8px",
+  paddingLeft: 20,
+  display: "grid",
+  gap: 4,
+};
+
+const mdListItemStyle: CSSProperties = { lineHeight: 1.6 };
+
+const mdHeadingStyle: CSSProperties = {
+  margin: "0 0 6px",
+  fontWeight: 700,
+  color: "var(--text)",
+};
+
+const mdQuoteStyle: CSSProperties = {
+  margin: "0 0 8px",
+  padding: "2px 0 2px 10px",
+  borderLeft: "3px solid var(--border)",
+  color: "var(--text-tertiary)",
+};
+
+const mdPreStyle: CSSProperties = {
+  margin: "0 0 8px",
+  padding: 12,
+  borderRadius: 6,
+  backgroundColor: "var(--surface)",
+  border: "1px solid var(--border-muted)",
+  overflowX: "auto",
+  fontSize: 12,
+  lineHeight: 1.5,
+};
+
+const mdHrStyle: CSSProperties = {
+  border: "none",
+  borderTop: "1px solid var(--border-muted)",
+  margin: "10px 0",
+};
+
+const inlineCodeStyle: CSSProperties = {
+  padding: "1px 5px",
+  borderRadius: 4,
+  backgroundColor: "var(--border-muted)",
+  fontSize: "0.92em",
 };

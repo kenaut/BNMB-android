@@ -27,8 +27,8 @@ function SpeakerIcon() {
 
 interface QuestionCardProps {
   question: Question;
-  /** 判分瞬间回调（每题恰好一次） */
-  onAnswered?: (isCorrect: boolean) => void;
+  /** 判分瞬间回调（每题恰好一次）；同时带上用户作答，用于成绩回看 */
+  onAnswered?: (isCorrect: boolean, userAnswer: string) => void;
   /** 看完反馈后点按钮 / 按回车继续 */
   onContinue: () => void;
   /** 继续按钮文案（训练中最后一题传「查看结果」） */
@@ -78,7 +78,7 @@ export default function QuestionCard({
     const ok = checkAnswer(input, question.answer);
     setResult(ok);
     playFeedback(ok);
-    onAnswered?.(ok);
+    onAnswered?.(ok, input.trim());
   };
 
   /** 选择题：点选项立即判分 */
@@ -88,7 +88,7 @@ export default function QuestionCard({
     setSelected(index);
     setResult(ok);
     playFeedback(ok);
-    onAnswered?.(ok);
+    onAnswered?.(ok, question.options[index].kanji || question.options[index].kana);
   };
 
   const ime = useImeEnter(() => (result === null ? check() : onContinue()));
@@ -223,13 +223,7 @@ export default function QuestionCard({
       </p>
 
       {isChoice && question.options ? (
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
-            gap: 8,
-          }}
-        >
+        <div className="choice-grid">
           {question.options.map((opt, i) => {
             const isAnswer =
               opt.kanji === question.answer.kanji && opt.kana === question.answer.kana;

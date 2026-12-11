@@ -120,7 +120,6 @@ body {
 
 .app-shell {
   font-family: system-ui, sans-serif;
-  padding: 24px;
   /* 适配全面屏 / 刘海屏的安全区（WebView 中由 env 提供） */
   padding-top: calc(24px + env(safe-area-inset-top));
   padding-right: calc(24px + env(safe-area-inset-right));
@@ -130,6 +129,29 @@ body {
   margin: 0 auto;
   color: var(--text);
 }
+
+/* 选择题选项：窄屏单列、常规两列，避免宽屏下出现 3+1 的不齐排列 */
+.choice-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+@media (min-width: 480px) {
+  .choice-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* 练习全屏：保持无导航的沉浸感，但把题面收进舒适阅读宽度，避免宽屏拉伸 */
+.app-shell-immersive {
+  max-width: 820px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 16px 20px calc(20px + env(safe-area-inset-bottom));
+}
+
+/* 练习内容从标题下方自然排布；内容较长时整页滚动，不做垂直居中 */
 
 .subtitle {
   margin-top: 0;
@@ -222,11 +244,14 @@ rt {
 /* 移动端（安卓手机竖屏为主）：收紧留白、放大点击区域、适配安全区 */
 @media (max-width: 600px) {
   .app-shell {
-    padding: 12px;
     padding-top: calc(12px + env(safe-area-inset-top));
     padding-right: calc(12px + env(safe-area-inset-right));
     padding-bottom: calc(12px + env(safe-area-inset-bottom));
     padding-left: calc(12px + env(safe-area-inset-left));
+  }
+
+  .app-shell-immersive {
+    padding: 10px 10px calc(12px + env(safe-area-inset-bottom));
   }
 
   h1 {
@@ -393,18 +418,20 @@ input:focus {
 
 .bottom-nav-button {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 3px;
   min-height: 56px;
-  padding: 6px 4px;
+  padding: 6px 2px;
   border: none;
   background: none;
   color: var(--text-secondary);
   font-size: 11px;
   line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -473,5 +500,16 @@ input:focus {
 @media (max-width: 600px) {
   .app-shell {
     padding-bottom: calc(76px + env(safe-area-inset-bottom));
+  }
+}
+
+/* 练习全屏时底部导航隐藏，不保留导航占位，避免题目区下方出现空白 */
+.app-shell-immersive {
+  padding-bottom: calc(20px + env(safe-area-inset-bottom));
+}
+
+@media (max-width: 600px) {
+  .app-shell-immersive {
+    padding-bottom: calc(12px + env(safe-area-inset-bottom));
   }
 }

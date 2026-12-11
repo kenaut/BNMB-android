@@ -56,6 +56,30 @@ describe("applySessionResult", () => {
     expect(p.streak).toEqual({ current: 2, longest: 2, lastStudyDate: "2026-10-15" });
   });
 
+  it("最近成绩记录逐题明细：方向、用户作答与对错", () => {
+    const result = makeResult(T_DAY1, [
+      {
+        verbId: "taberu",
+        form: "te",
+        direction: "forward",
+        userAnswer: "たべて",
+        correct: true,
+      },
+      { verbId: "iku", form: "te", direction: "reverse", correct: false },
+    ]);
+    const p = applySessionResult(createDefaultProgress(), result);
+    expect(p.recentResults[0].details).toEqual([
+      {
+        verbId: "taberu",
+        form: "te",
+        direction: "forward",
+        correct: true,
+        userAnswer: "たべて",
+      },
+      { verbId: "iku", form: "te", direction: "reverse", correct: false },
+    ]);
+  });
+
   it("recentResults 新的在前且不超过上限", () => {
     let p = createDefaultProgress();
     for (let i = 0; i < MAX_RECENT_RESULTS + 5; i++) {

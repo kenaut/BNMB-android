@@ -8,8 +8,10 @@ import {
   initDeviceStatsFromProgress,
   loadDeviceStats,
   recordDeviceContribution,
+  recordExtraXp,
   saveDeviceStats,
 } from "./deviceStats";
+import { toLocalDate } from "../training/streak";
 
 function fakeStorage(): StorageLike {
   const map = new Map<string, string>();
@@ -67,6 +69,19 @@ describe("设备贡献值", () => {
     expect(stats.verbs["v-2"]).toEqual({ attempts: 2, correct: 1 });
   });
 
+  it("回合结束后按本地日期累加每日 XP（日 / 周 / 月榜数据源）", () => {
+    const storage = fakeStorage();
+    saveDeviceStats(emptyDeviceStats(), storage);
+    recordDeviceContribution(result, storage);
+    recordDeviceContribution({ ...result, endedAt: result.endedAt + 86_400_000 }, storage);
+    recordExtraXp(25, storage, result.endedAt);
+    const stats = loadDeviceStats(storage)!;
+    expect(stats.xp).toBe(105);
+    expect(stats.xpDaily[toLocalDate(result.endedAt)]).toBe(65);
+    expect(stats.xpDaily[toLocalDate(result.endedAt + 86_400_000)]).toBe(40);
+    expect(Object.keys(stats.xpDaily)).toHaveLength(2);
+  });
+
   it("addDeviceStats 逐项相加（用于账号切换叠加基线）", () => {
     const a = {
       ...emptyDeviceStats(),
@@ -75,6 +90,7 @@ describe("设备贡献值", () => {
       totalSessions: 1,
       totalElapsedMs: 30_000,
       xp: 100,
+      xpDaily: { "2026-11-01": 100 },
       forms: { "te-form": { attempts: 10, correct: 8 } },
       verbs: { "v-1": { attempts: 10, correct: 8 } },
     };
@@ -85,6 +101,7 @@ describe("设备贡献值", () => {
       totalSessions: 1,
       totalElapsedMs: 15_000,
       xp: 50,
+      xpDaily: { "2026-11-01": 20, "2026-11-02": 30 },
       forms: { "te-form": { attempts: 3, correct: 2 }, "ta-form": { attempts: 2, correct: 2 } },
       verbs: { "v-2": { attempts: 5, correct: 4 } },
     };
@@ -94,6 +111,7 @@ describe("设备贡献值", () => {
     expect(sum.totalSessions).toBe(2);
     expect(sum.totalElapsedMs).toBe(45_000);
     expect(sum.xp).toBe(150);
+    expect(sum.xpDaily).toEqual({ "2026-11-01": 120, "2026-11-02": 30 });
     expect(sum.forms["te-form"]).toEqual({ attempts: 13, correct: 10 });
     expect(sum.forms["ta-form"]).toEqual({ attempts: 2, correct: 2 });
     expect(sum.verbs["v-1"]).toEqual({ attempts: 10, correct: 8 });

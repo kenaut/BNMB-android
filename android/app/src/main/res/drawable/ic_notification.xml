@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 通知栏小图标：单色火焰，系统会按通知栏样式着色 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,2c1,4 -3,5 -3,9a3,3 0 0,0 6,0.5C16.5,10 18,11.5 18,14a6,6 0 1,1 -12,0c0,-5 5,-7 6,-12z" />
+</vector>

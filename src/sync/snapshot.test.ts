@@ -14,6 +14,7 @@ function deviceFromProgress(p: UserProgress): DeviceStats {
     totalSessions: p.totalSessions,
     totalElapsedMs: p.totalElapsedMs,
     xp: p.xp,
+    xpDaily: {},
     forms: p.forms,
     verbs: p.verbs,
   };
@@ -25,6 +26,7 @@ const emptyDevice: DeviceStats = {
   totalSessions: 0,
   totalElapsedMs: 0,
   xp: 0,
+  xpDaily: {},
   forms: {},
   verbs: {},
 };
@@ -38,6 +40,7 @@ describe("buildSnapshot", () => {
       totalSessions: 2,
       totalElapsedMs: 30_000,
       xp: 155,
+      xpDaily: { "2026-11-02": 155 },
       forms: { "te-form": { attempts: 10, correct: 8 } },
       verbs: { "v-1": { attempts: 4, correct: 3 } },
     };
@@ -49,6 +52,7 @@ describe("buildSnapshot", () => {
     expect(snapshot.stats.xp).toBe(155);
     expect(snapshot.forms["te-form"]).toEqual({ attempts: 10, correct: 8 });
     expect(snapshot.verbs["v-1"]).toEqual({ attempts: 4, correct: 3 });
+    expect(snapshot.xpDaily).toEqual({ "2026-11-02": 155 });
   });
 
   it("不包含 TTS 等敏感字段", () => {
@@ -98,6 +102,29 @@ describe("buildSnapshot", () => {
         elapsedMs: 1000,
       }),
     );
+  });
+  it("最近成绩的逐题明细随快照往返保留", () => {
+    const details = [
+      { verbId: "taberu", form: "te", direction: "forward" as const, correct: true, userAnswer: "たべて" },
+      { verbId: "iku", form: "te", direction: "reverse" as const, correct: false },
+    ];
+    const local = progress({
+      recentResults: [
+        {
+          date: "2026-11-02 10:00",
+          totalQuestions: 2,
+          correctAnswers: 1,
+          accuracy: 0.5,
+          elapsedMs: 1000,
+          details,
+        },
+      ],
+    });
+    const snapshot = buildSnapshot(local, emptyDevice, [], 0, 0);
+    expect(snapshot.recentResults[0].details).toEqual(details);
+
+    const applied = applySnapshotToProgress(snapshot, createDefaultProgress());
+    expect(applied.recentResults[0].details).toEqual(details);
   });
 });
 

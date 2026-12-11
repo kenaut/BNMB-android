@@ -59,6 +59,7 @@ export function buildSnapshot(
     recentResults,
     wrongBook: wrongBook.entries.map((e) => ({ ...e })),
     wrongBookDeleted: { ...wrongBook.deleted },
+    xpDaily: { ...device.xpDaily },
   };
 }
 

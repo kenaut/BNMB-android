@@ -157,9 +157,13 @@ export function unfollowUser(userId: string): Promise<FollowActionResult> {
 }
 
 export type LeaderboardType = "xp" | "streak";
+/** 排行榜周期：日 / 周 / 月 / 总榜（周期只对 XP 榜生效） */
+export type LeaderboardPeriod = "day" | "week" | "month" | "all";
 
 export interface LeaderboardUser extends PublicUser {
   rank: number;
+  /** 本期（日 / 周 / 月）获得的 XP；总榜与连胜榜不返回 */
+  periodXp?: number;
 }
 
 export interface PublicProfile extends PublicUser {
@@ -169,12 +173,25 @@ export interface PublicProfile extends PublicUser {
   friendCount: number;
 }
 
-/** 排行榜：全部云端用户，按 XP 或连胜排序 */
-export function getLeaderboard(type: LeaderboardType): Promise<{
+/**
+ * 排行榜：全部云端用户，按累计 XP、期间 XP 或连胜排序。
+ * 传入 today（本地日期 YYYY-MM-DD）让服务端按用户当地时间计算日 / 周 / 月区间。
+ */
+export function getLeaderboard(
+  type: LeaderboardType,
+  period: LeaderboardPeriod = "all",
+  today?: string,
+): Promise<{
   type: LeaderboardType;
+  period: LeaderboardPeriod;
+  from?: string;
+  to?: string;
   users: LeaderboardUser[];
 }> {
-  return request(`/api/leaderboard?type=${type}`);
+  const params = new URLSearchParams({ type });
+  if (period !== "all") params.set("period", period);
+  if (today) params.set("date", today);
+  return request(`/api/leaderboard?${params.toString()}`);
 }
 
 /** 查看他人（或自己）的公开个人主页 */

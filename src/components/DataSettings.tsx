@@ -13,6 +13,17 @@ import {
   replaceWrongBook,
   sanitizeWrongBook,
 } from "../storage/wrongbook";
+import {
+  clearClassifyProgress,
+  loadClassifyProgress,
+  sanitizeClassifyProgress,
+  saveClassifyProgress,
+} from "../storage/classifyProgress";
+import {
+  clearClassifyWrongBook,
+  loadClassifyWrongEntries,
+  replaceClassifyWrongEntries,
+} from "../storage/classifyWrongbook";
 
 type Status = { type: "ok" | "error"; text: string } | null;
 
@@ -22,6 +33,8 @@ interface NativeExportBridge {
   saveTextFile: (fileName: string, content: string) => void;
   /** 同步状态栏 / 导航栏深浅色（旧版安卓壳没有此方法，可选） */
   setSystemBarsDark?: (dark: boolean) => void;
+  /** 当前应用版本号（设置-关于展示，旧版安卓壳没有此方法） */
+  getAppVersion?: () => string;
 }
 
 declare global {
@@ -38,7 +51,12 @@ export default function DataSettings({ onChanged }: { onChanged: () => void }) {
 
   const handleExport = () => {
     try {
-      const text = serializeProgress(loadProgress(), loadWrongBook());
+      const text = serializeProgress(
+        loadProgress(),
+        loadWrongBook(),
+        loadClassifyProgress(),
+        loadClassifyWrongEntries(),
+      );
       const fileName = exportFileName();
       const native = window.BNMBNative;
       if (native && typeof native.saveTextFile === "function") {
@@ -90,6 +108,11 @@ export default function DataSettings({ onChanged }: { onChanged: () => void }) {
         );
         replaceWrongBook(wrongBook.entries, wrongBook.deleted);
       }
+      // 备份中包含形辩分类训练数据时一并恢复；旧备份没有该字段则保留本机现有数据
+      if (result.classify) {
+        saveClassifyProgress(sanitizeClassifyProgress(result.classify.progress));
+        replaceClassifyWrongEntries(result.classify.wrongBook);
+      }
       setStatus({ type: "ok", text: "导入成功，数据已更新。" });
       onChanged();
     } else {
@@ -102,6 +125,8 @@ export default function DataSettings({ onChanged }: { onChanged: () => void }) {
     if (!window.confirm("再次确认：清除后无法恢复（可先导出备份）。真的要清除吗？")) return;
     clearProgress();
     clearWrongBook();
+    clearClassifyProgress();
+    clearClassifyWrongBook();
     setStatus({ type: "ok", text: "已清除全部学习数据。" });
     onChanged();
   };

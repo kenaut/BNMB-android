@@ -18,12 +18,21 @@ export function applySessionResult(progress: UserProgress, result: SessionResult
     verbs[r.verbId] = { attempts: v.attempts + 1, correct: v.correct + (r.correct ? 1 : 0) };
   }
 
+  const details = result.records.map((r) => ({
+    verbId: r.verbId,
+    form: r.form,
+    direction: r.direction ?? ("forward" as const),
+    correct: r.correct,
+    ...(r.userAnswer ? { userAnswer: r.userAnswer } : {}),
+  }));
   const entry = {
     date: toLocalDateTime(result.endedAt),
     totalQuestions: result.total,
     correctAnswers: result.correct,
     accuracy: result.accuracy,
     elapsedMs: result.durationMs,
+    // 逐题明细用于「最近成绩」回看；空回合不写入空数组
+    ...(details.length > 0 ? { details } : {}),
   };
 
   return {

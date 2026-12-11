@@ -6,17 +6,62 @@ import {
   getLeaderboard,
   getPublicUser,
   unfollowUser,
+  type LeaderboardPeriod,
   type LeaderboardType,
   type LeaderboardUser,
   type PublicProfile,
 } from "../api/client";
 import { formatRegion, genderLabel } from "../profile/options";
 import type { Gender } from "../storage/progress";
+import { toLocalDate } from "../training/streak";
 import { Avatar } from "./Avatar";
 
-const BOARDS: Array<{ type: LeaderboardType; label: string }> = [
-  { type: "xp", label: "XP 排行" },
-  { type: "streak", label: "连胜排行" },
+type BoardKey = "day" | "week" | "month" | "xp" | "streak";
+
+interface BoardConfig {
+  key: BoardKey;
+  label: string;
+  type: LeaderboardType;
+  period: LeaderboardPeriod;
+  hint: string;
+}
+
+const BOARDS: BoardConfig[] = [
+  {
+    key: "day",
+    label: "日榜",
+    type: "xp",
+    period: "day",
+    hint: "按今天（本地日历日）获得的 XP 排名，仅显示今天有练习的用户。",
+  },
+  {
+    key: "week",
+    label: "周榜",
+    type: "xp",
+    period: "week",
+    hint: "按本周一至今获得的 XP 排名，仅显示本周有练习的用户。",
+  },
+  {
+    key: "month",
+    label: "月榜",
+    type: "xp",
+    period: "month",
+    hint: "按本月 1 日至今获得的 XP 排名，仅显示本月有练习的用户。",
+  },
+  {
+    key: "xp",
+    label: "总榜",
+    type: "xp",
+    period: "all",
+    hint: "按累计获得的 XP 排名。",
+  },
+  {
+    key: "streak",
+    label: "连胜",
+    type: "streak",
+    period: "all",
+    hint: "按当前连续学习天数排名。",
+  },
 ];
 
 /** 首屏条数：其余通过「加载更多」分批渲染，避免一次渲染全部用户 */
@@ -50,17 +95,19 @@ function formatJoinedAt(seconds: number | undefined): string {
   ).padStart(2, "0")}`;
 }
 
-/** 排行榜：仅云端在线用户可用，展示全部云端用户的 XP 与连胜排名 */
+/** 排行榜：仅云端在线用户可用，展示全部云端用户的 XP / 期间 XP / 连胜排名 */
 export default function LeaderboardPage() {
   const { type, user } = useAccount();
   const online = type === "cloud" && Boolean(user);
 
-  const [board, setBoard] = useState<LeaderboardType>("xp");
+  const [board, setBoard] = useState<BoardKey>("xp");
   const [users, setUsers] = useState<LeaderboardUser[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+
+  const current = BOARDS.find((item) => item.key === board) ?? BOARDS[0];
 
   useEffect(() => {
     if (!online) return;
@@ -68,7 +115,8 @@ export default function LeaderboardPage() {
     setLoading(true);
     setError(null);
     setVisibleCount(PAGE_SIZE);
-    getLeaderboard(board)
+    // 传本地日期，让服务端按用户所在时区计算日 / 周 / 月区间
+    getLeaderboard(current.type, current.period, toLocalDate(Date.now()))
       .then((result) => {
         if (!cancelled) setUsers(result.users);
       })
@@ -81,7 +129,7 @@ export default function LeaderboardPage() {
     return () => {
       cancelled = true;
     };
-  }, [online, board]);
+  }, [online, current.type, current.period]);
 
   if (!online) {
     const hint =
@@ -106,20 +154,22 @@ export default function LeaderboardPage() {
     <section style={cardStyle}>
       <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12 }}>
         <h2 style={titleStyle}>排行榜</h2>
-        <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>全部在线用户</span>
+        <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+          {current.period === "all" ? "全部在线用户" : "本期有练习的用户"}
+        </span>
       </div>
       <p style={{ margin: "6px 0 0", fontSize: 13, color: "var(--text-secondary)" }}>
-        XP 按累计获得排名，连胜按当前连续学习天数排名。点击任意用户可查看其个人主页。
+        {current.hint}点击任意用户可查看其个人主页。
       </p>
 
-      <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
+      <div style={{ display: "flex", gap: 8, marginTop: 14, flexWrap: "wrap" }}>
         {BOARDS.map((item) => (
           <button
-            key={item.type}
+            key={item.key}
             type="button"
-            onClick={() => setBoard(item.type)}
-            aria-pressed={board === item.type}
-            style={board === item.type ? activeTabStyle : tabStyle}
+            onClick={() => setBoard(item.key)}
+            aria-pressed={board === item.key}
+            style={board === item.key ? activeTabStyle : tabStyle}
           >
             {item.label}
           </button>
@@ -134,7 +184,9 @@ export default function LeaderboardPage() {
             {error}
           </p>
         ) : users.length === 0 ? (
-          <p style={emptyStyle}>暂无排行数据。</p>
+          <p style={emptyStyle}>
+            {current.period === "all" ? "暂无排行数据。" : "本期还没有人上榜，快去练习吧。"}
+          </p>
         ) : (
           <>
             <div style={{ display: "grid", gap: 8 }}>
@@ -168,10 +220,18 @@ export default function LeaderboardPage() {
                   </span>
                   <span style={{ textAlign: "right", flexShrink: 0 }}>
                     <span style={{ display: "block", fontSize: 16, fontWeight: 700 }}>
-                      {board === "xp" ? `${item.xp} XP` : `${item.streak.current} 天`}
+                      {board === "streak"
+                        ? `${item.streak.current} 天`
+                        : board === "xp"
+                          ? `${item.xp} XP`
+                          : `${item.periodXp ?? 0} XP`}
                     </span>
                     <span style={{ display: "block", fontSize: 11, color: "var(--text-tertiary)" }}>
-                      {board === "xp" ? `连胜 ${item.streak.current} 天` : `最长 ${item.streak.longest} 天`}
+                      {board === "streak"
+                        ? `最长 ${item.streak.longest} 天`
+                        : board === "xp"
+                          ? `连胜 ${item.streak.current} 天`
+                          : `累计 ${item.xp} XP`}
                     </span>
                   </span>
                 </button>
