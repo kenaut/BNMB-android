@@ -3,6 +3,7 @@
  * 生产环境通过 VITE_API_BASE_URL 指向 Worker 地址（需配置 APP_ORIGIN）。
  */
 import type { DeviceStats } from "../storage/deviceStats";
+import type { GrammarBook, GrammarSetDetail, GrammarSetSummary } from "../grammar/types";
 import type { SyncSnapshot } from "../sync/types";
 
 export interface AuthUser {
@@ -197,6 +198,21 @@ export function getLeaderboard(
 /** 查看他人（或自己）的公开个人主页 */
 export function getPublicUser(userId: string): Promise<{ user: PublicProfile }> {
   return request(`/api/users/${encodeURIComponent(userId)}`);
+}
+
+/** 语法书架（书 + 章节），内容来自 bnmb-edu，公开只读 */
+export function getGrammarBooks(): Promise<{ books: GrammarBook[] }> {
+  return request("/api/edu/grammar-books");
+}
+
+/** 语法集列表（兼容旧接口） */
+export function getGrammarSets(): Promise<{ sets: GrammarSetSummary[] }> {
+  return request("/api/edu/grammar-sets");
+}
+
+/** 单个语法集详情（含题目与解析） */
+export function getGrammarSet(id: string): Promise<GrammarSetDetail> {
+  return request(`/api/edu/grammar-sets/${encodeURIComponent(id)}`);
 }
 
 export interface SyncGetResult {

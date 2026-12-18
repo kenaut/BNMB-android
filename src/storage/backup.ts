@@ -5,6 +5,14 @@
 import { saveClassifyProgress, sanitizeClassifyProgress } from "./classifyProgress";
 import { replaceClassifyWrongEntries } from "./classifyWrongbook";
 import {
+  saveGrammarProgress,
+  sanitizeGrammarProgress,
+} from "./grammarProgress";
+import {
+  sanitizeGrammarWrongEntries,
+  saveGrammarWrongEntries,
+} from "./grammarWrongbook";
+import {
   getSafeStorage,
   saveProgress,
   type ImportResult,
@@ -32,6 +40,10 @@ export function applyBackup(
   if (payload.classify) {
     saveClassifyProgress(sanitizeClassifyProgress(payload.classify.progress), storage);
     replaceClassifyWrongEntries(payload.classify.wrongBook, storage);
+  }
+  if (payload.grammar) {
+    saveGrammarProgress(sanitizeGrammarProgress(payload.grammar.progress), storage);
+    saveGrammarWrongEntries(sanitizeGrammarWrongEntries(payload.grammar.wrongBook), storage);
   }
   return true;
 }

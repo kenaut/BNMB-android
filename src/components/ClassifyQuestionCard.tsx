@@ -5,7 +5,29 @@ import type { VerbType } from "../domain/types";
 import { checkClassify, type ClassifyQuestion } from "../quiz/classification";
 import { playSound } from "../audio/sound";
 import { loadProgress } from "../storage/persistence";
+import { isTtsReady, loadTtsConfig } from "../tts/config";
+import { playSpeech } from "../tts/speech";
 import RubyText from "./RubyText";
+
+/** 朗读喇叭图标 */
+function SpeakerIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path
+        d="M4 9.5v5h3.5L12.5 18V6L7.5 9.5H4z"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
 
 /** 次要按钮（提示 / 看答案）样式 */
 const secondaryBtnStyle: React.CSSProperties = {
@@ -40,6 +62,20 @@ export default function ClassifyQuestionCard({
   const [hintOpen, setHintOpen] = useState(false);
   const [prefs] = useState(() => loadProgress().preferences);
   const continueRef = useRef<HTMLButtonElement>(null);
+  const [speakError, setSpeakError] = useState(false);
+  const [tts] = useState(() => loadTtsConfig());
+  const ttsReady = isTtsReady(tts);
+  const autoSpokenRef = useRef(false);
+  /** 朗读文本：优先假名读音，避免汉字读法出错 */
+  const speakText = question.verb.kana || question.verb.kanji;
+
+  const speak = (text: string, silent = false) => {
+    if (!ttsReady || !tts || text.trim() === "") return;
+    setSpeakError(false);
+    void playSpeech(text, tts).catch(() => {
+      if (!silent) setSpeakError(true);
+    });
+  };
 
   const choose = (type: VerbType) => {
     if (result !== null) return;
@@ -64,6 +100,14 @@ export default function ClassifyQuestionCard({
     if (result !== null) continueRef.current?.focus();
   }, [result]);
 
+  // 进入题目时自动朗读一次动词（被浏览器拦截则静默）
+  useEffect(() => {
+    if (!ttsReady || autoSpokenRef.current) return;
+    autoSpokenRef.current = true;
+    speak(speakText, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const judged = result !== null;
 
   return (
@@ -76,19 +120,45 @@ export default function ClassifyQuestionCard({
         padding: 24,
       }}
     >
-      <span
-        style={{
-          display: "inline-block",
-          backgroundColor: "var(--accent-bg)",
-          color: "var(--accent)",
-          borderRadius: 12,
-          padding: "2px 12px",
-          fontSize: 14,
-          fontWeight: 600,
-        }}
-      >
-        判断动词类型
-      </span>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <span
+          style={{
+            display: "inline-block",
+            backgroundColor: "var(--accent-bg)",
+            color: "var(--accent)",
+            borderRadius: 12,
+            padding: "2px 12px",
+            fontSize: 14,
+            fontWeight: 600,
+          }}
+        >
+          判断动词类型
+        </span>
+        {ttsReady && (
+          <button
+            type="button"
+            onClick={() => speak(speakText)}
+            aria-label="朗读动词"
+            title="朗读动词"
+            style={{
+              marginLeft: "auto",
+              border: "1px solid var(--border)",
+              background: "var(--surface-subtle)",
+              color: "var(--text-secondary)",
+              borderRadius: 6,
+              padding: "4px 8px",
+              fontSize: 13,
+              cursor: "pointer",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+            }}
+          >
+            <SpeakerIcon />
+            朗读
+          </button>
+        )}
+      </div>
 
       <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "16px 0 4px" }}>
         <h2 style={{ margin: 0, fontSize: 40 }}>
@@ -235,6 +305,12 @@ export default function ClassifyQuestionCard({
               正确答案：<b>{VERB_TYPE_LABELS[question.answer]}</b>
             </>
           )}
+        </p>
+      )}
+
+      {speakError && (
+        <p style={{ marginTop: 8, marginBottom: 0, fontSize: 13, color: "var(--danger)" }}>
+          朗读失败，请检查设置中的 AI 接入配置。
         </p>
       )}
     </section>

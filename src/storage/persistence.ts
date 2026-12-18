@@ -194,6 +194,8 @@ export type ImportResult =
       wrongBook?: { entries: unknown; deleted: unknown };
       /** 备份中的形辩分类训练数据（旧备份可能没有）；由调用方校验后写入 */
       classify?: { progress: unknown; wrongBook: unknown };
+      /** 备份中的语法活用数据（旧备份可能没有）；由调用方校验后写入 */
+      grammar?: { progress: unknown; wrongBook: unknown };
     }
   | { ok: false; error: string };
 
@@ -225,11 +227,16 @@ export function parseImport(text: string): ImportResult {
     "classifyProgress" in record || "classifyWrongBook" in record
       ? { progress: record.classifyProgress, wrongBook: record.classifyWrongBook }
       : undefined;
+  const grammar =
+    "grammarProgress" in record || "grammarWrongBook" in record
+      ? { progress: record.grammarProgress, wrongBook: record.grammarWrongBook }
+      : undefined;
   return {
     ok: true,
     progress: sanitizeProgress(parsed)!,
     ...(wrongBook ? { wrongBook } : {}),
     ...(classify ? { classify } : {}),
+    ...(grammar ? { grammar } : {}),
   };
 }
 
@@ -239,12 +246,14 @@ export function exportFileName(now: Date = new Date()): string {
   return `bnmb-backup-${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}.json`;
 }
 
-/** 导出为格式化 JSON 文本；传入错题本 / 分类训练数据时一并写入备份（旧版本仍可忽略该字段） */
+/** 导出为格式化 JSON 文本；传入错题本 / 分类 / 语法活用数据时一并写入备份（旧版本仍可忽略该字段） */
 export function serializeProgress(
   progress: UserProgress,
   wrongBook?: WrongBookState,
   classify?: unknown,
   classifyWrongBook?: unknown,
+  grammarProgress?: unknown,
+  grammarWrongBook?: unknown,
 ): string {
   const payload: Record<string, unknown> = { ...progress };
   if (wrongBook) {
@@ -253,5 +262,7 @@ export function serializeProgress(
   }
   if (classify !== undefined) payload.classifyProgress = classify;
   if (classifyWrongBook !== undefined) payload.classifyWrongBook = classifyWrongBook;
+  if (grammarProgress !== undefined) payload.grammarProgress = grammarProgress;
+  if (grammarWrongBook !== undefined) payload.grammarWrongBook = grammarWrongBook;
   return JSON.stringify(payload, null, 2);
 }

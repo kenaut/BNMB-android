@@ -6,7 +6,8 @@ import AccountChooser from "./components/AccountChooser";
 import AccountSyncScreen from "./components/AccountSyncScreen";
 import ClassifyTraining from "./components/ClassifyTraining";
 import FriendsPage from "./components/FriendsPage";
-import LearnScreen from "./components/LearnScreen";
+import GrammarTraining from "./components/GrammarTraining";
+import LearnHub from "./components/LearnHub";
 import LeaderboardPage from "./components/LeaderboardPage";
 import SettingsScreen, { ModeSelectModal } from "./components/SettingsScreen";
 import SyncConflictModal from "./components/SyncConflictModal";
@@ -19,11 +20,20 @@ import { syncReminderToNative } from "./notifications/native";
 import type { PracticeMode } from "./storage/progress";
 import { SyncProvider, useSync } from "./sync/SyncProvider";
 import { useAppFont } from "./theme/useAppFont";
+import { useGlass } from "./theme/useGlass";
 import { useTheme } from "./theme/useTheme";
 import { installCachedUpdate } from "./update/native";
 import { useUpdateWatcher } from "./update/useUpdateWatcher";
 
-type Tab = "home" | "learn" | "classify" | "table" | "leaderboard" | "friends" | "settings";
+type Tab =
+  | "home"
+  | "learn"
+  | "classify"
+  | "grammar"
+  | "table"
+  | "leaderboard"
+  | "friends"
+  | "settings";
 
 /** 标签页切换时淡出 / 淡入的时长（毫秒） */
 const TAB_FADE_MS = 140;
@@ -32,8 +42,9 @@ const TAB_SLIDE_MS = 280;
 
 // 各标签页保持挂载后，缓存组件实例：切换标签时未变化的页面不再重复渲染
 const MemoTraining = memo(Training);
-const MemoLearnScreen = memo(LearnScreen);
+const MemoLearnHub = memo(LearnHub);
 const MemoClassifyTraining = memo(ClassifyTraining);
+const MemoGrammarTraining = memo(GrammarTraining);
 const MemoVerbTable = memo(VerbTable);
 const MemoLeaderboardPage = memo(LeaderboardPage);
 const MemoFriendsPage = memo(FriendsPage);
@@ -106,6 +117,7 @@ function AppShell() {
   const [activity, setActivity] = useState<PracticeActivity>("scored");
   const theme = useTheme();
   const appFont = useAppFont();
+  const glass = useGlass();
   /** 后台更新检查：发现新版本时提供弹窗与设置入口标记 */
   const updateWatcher = useUpdateWatcher();
   /** 标签切换时的淡出 / 淡入过渡（旧页面淡出，新页面从左侧滑入） */
@@ -206,7 +218,7 @@ function AppShell() {
     setMode(m);
   };
 
-  const moreActive = tab === "leaderboard" || tab === "friends";
+  const moreActive = tab === "leaderboard" || tab === "friends" || tab === "settings";
 
   return (
     <main className={immersive ? "app-shell app-shell-immersive" : "app-shell"}>
@@ -222,7 +234,9 @@ function AppShell() {
               ? "自由练习 · 不计分"
               : activity === "classify"
                 ? "形辩训练 · 计分训练（XP 50%）"
-                : `${mode === "free" ? "自由模式" : "闯关模式"} · 计分训练`}
+                : activity === "grammar"
+                  ? "活用训练 · 计分训练"
+                  : `${mode === "free" ? "自由模式" : "闯关模式"} · 计分训练`}
         </p>
       )}
       {!immersive && <p className="subtitle">天天变，烦不烦？</p>}
@@ -246,13 +260,21 @@ function AppShell() {
         )}
         {visited.has("learn") && (
           <TabPanel active={tab === "learn"}>
-            <MemoLearnScreen active={tab === "learn"} />
+            <MemoLearnHub active={tab === "learn"} />
           </TabPanel>
         )}
         {visited.has("classify") && (
           <TabPanel active={tab === "classify"}>
             <MemoClassifyTraining
               active={tab === "classify"}
+              onImmersiveChange={handleImmersiveChange}
+            />
+          </TabPanel>
+        )}
+        {visited.has("grammar") && (
+          <TabPanel active={tab === "grammar"}>
+            <MemoGrammarTraining
+              active={tab === "grammar"}
               onImmersiveChange={handleImmersiveChange}
             />
           </TabPanel>
@@ -282,6 +304,8 @@ function AppShell() {
                 onThemeChange={theme.changeTheme}
                 appFont={appFont.font}
                 onFontChange={appFont.changeFont}
+                glassEnabled={glass.glass}
+                onGlassChange={glass.changeGlass}
                 onOpenUpdate={openUpdate}
                 updateAvailable={updateWatcher.available?.latestVersion ?? null}
               />
@@ -369,17 +393,18 @@ const BOTTOM_NAV: readonly { tab: Tab; label: string; icon: NavIconName }[] = [
   { tab: "home", label: "首页", icon: "home" },
   { tab: "learn", label: "学习", icon: "learn" },
   { tab: "classify", label: "形辩", icon: "classify" },
+  { tab: "grammar", label: "活用", icon: "grammar" },
   { tab: "table", label: "查询", icon: "search" },
-  { tab: "settings", label: "设置", icon: "settings" },
 ] as const;
 
 /** 「更多」下拉里的页面 */
 const MORE_ITEMS: readonly { tab: Tab; label: string; desc: string }[] = [
   { tab: "leaderboard", label: "排行榜", desc: "XP 与连胜排名" },
   { tab: "friends", label: "好友", desc: "关注、粉丝与互相关注" },
+  { tab: "settings", label: "设置", desc: "偏好、提醒与版本更新" },
 ] as const;
 
-type NavIconName = "home" | "learn" | "classify" | "search" | "settings" | "more";
+type NavIconName = "home" | "learn" | "classify" | "grammar" | "search" | "settings" | "more";
 
 /** 简约线性图标（跟随 currentColor，适配深浅色主题） */
 function NavIcon({ name }: { name: NavIconName }) {
@@ -415,6 +440,14 @@ function NavIcon({ name }: { name: NavIconName }) {
           <rect x="3.5" y="4" width="7" height="7" rx="1.6" />
           <rect x="3.5" y="13.5" width="7" height="7" rx="1.6" />
           <path d="M14 6.5h6.5M14 11h4.5M14 16h6.5M14 20.5h4.5" />
+        </svg>
+      );
+    case "grammar":
+      return (
+        <svg {...props}>
+          <path d="M6 3.5h8.5L19 7.5V20a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z" />
+          <path d="M14 3.5V8h4.5" />
+          <path d="M8.5 12h7M8.5 15.5h5" />
         </svg>
       );
     case "search":

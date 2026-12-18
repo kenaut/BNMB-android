@@ -300,6 +300,9 @@ interface SettingsScreenProps {
   /** 当前应用字体（安卓端内置思源宋体开关） */
   appFont: AppFont;
   onFontChange: (font: AppFont) => void;
+  /** 液态玻璃外观（默认关闭，关闭时使用原外观） */
+  glassEnabled: boolean;
+  onGlassChange: (enabled: boolean) => void;
   /** 安卓专属：打开版本更新页；未传时不渲染该入口（与网页端保持组件通用） */
   onOpenUpdate?: () => void;
   /** 后台检查到的新版本号；存在时「检查更新」入口显示「发现新版本」 */
@@ -511,6 +514,8 @@ export default function SettingsScreen({
   onThemeChange,
   appFont,
   onFontChange,
+  glassEnabled,
+  onGlassChange,
   onOpenUpdate,
   updateAvailable,
 }: SettingsScreenProps) {
@@ -815,7 +820,7 @@ export default function SettingsScreen({
               </RowIcon>
             }
             title="界面外观"
-            desc="浅色 / 深色 / 跟随系统，内置字体"
+            desc="浅色 / 深色 / 跟随系统，液态玻璃与字体"
             trailing={THEME_LABELS[themeMode]}
             onClick={() => goPage("appearance")}
           />
@@ -987,6 +992,33 @@ export default function SettingsScreen({
           <h2 style={sectionTitleStyle}>颜色模式</h2>
           <p style={sectionDescStyle}>三种方案随时切换，预览仅用于展示效果。</p>
           <AppearanceCards current={themeMode} onPick={onThemeChange} />
+        </section>
+
+        <section style={cardStyle}>
+          <h2 style={sectionTitleStyle}>液态玻璃</h2>
+          <p style={sectionDescStyle}>
+            iOS 26 风格液态玻璃：卡片、导航与弹窗变为半透明磨砂质感，带柔和高光与圆角；关闭则使用原外观。默认关闭。
+          </p>
+          <label
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+              cursor: "pointer",
+              fontSize: 15,
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={glassEnabled}
+              onChange={(e) => onGlassChange(e.target.checked)}
+              style={{ width: 18, height: 18, accentColor: "var(--accent)", cursor: "pointer" }}
+            />
+            <span>启用液态玻璃</span>
+            <span style={{ marginLeft: "auto", color: "var(--text-secondary)", fontSize: 13 }}>
+              {glassEnabled ? "已开启" : "已关闭"}
+            </span>
+          </label>
         </section>
 
         <section style={cardStyle}>

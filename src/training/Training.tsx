@@ -22,7 +22,7 @@ const MemoStatsScreen = memo(StatsScreen);
 const MemoWrongBook = memo(WrongBook);
 
 /** 全屏练习中的活动类型：计分训练 / 自由练习 / 错题练习 / 形辩分类训练 */
-export type PracticeActivity = "scored" | "free" | "wrong" | "classify";
+export type PracticeActivity = "scored" | "free" | "wrong" | "classify" | "grammar";
 
 /**
  * 训练模块容器：idle（首页/自由练习）→ playing（训练回合）→ finished（结果页）。

@@ -46,6 +46,12 @@
   --flame-text: #bf5700;
 
   --overlay: rgba(31, 35, 40, 0.5);
+
+  /* 背景装饰：柔和光晕与极淡点阵（浅色主题） */
+  --bg-glow-1: rgba(9, 105, 218, 0.09);
+  --bg-glow-2: rgba(45, 164, 78, 0.07);
+  --bg-glow-3: rgba(191, 135, 0, 0.05);
+  --bg-dot: rgba(31, 35, 40, 0.06);
 }
 
 [data-theme="dark"] {
@@ -83,6 +89,12 @@
   --flame-text: #ffa657;
 
   --overlay: rgba(1, 4, 9, 0.7);
+
+  /* 背景装饰：深色主题降低亮度、保持通透 */
+  --bg-glow-1: rgba(68, 147, 248, 0.14);
+  --bg-glow-2: rgba(63, 185, 80, 0.1);
+  --bg-glow-3: rgba(210, 153, 34, 0.07);
+  --bg-dot: rgba(230, 237, 243, 0.055);
 }
 
 * {
@@ -102,15 +114,37 @@ button {
   touch-action: manipulation;
 }
 
+html {
+  background-color: var(--bg);
+  transition: background-color 220ms linear;
+}
+
 body {
   margin: 0;
-  background-color: var(--bg);
   color: var(--text);
   /* 禁止整页纵向回弹，避免 WebView 中出现空白拖动 */
   overscroll-behavior-y: none;
-  transition:
-    background-color 220ms linear,
-    color 220ms linear;
+  transition: color 220ms linear;
+}
+
+/*
+ * 全局背景：双色柔光晕 + 极淡点阵纹理，不喧宾夺主也不单调。
+ * - 渐变尺寸用 vmax、锚点用百分比，任意屏幕尺寸都能自然铺满
+ * - 颜色全部走主题变量，深浅色自动适配
+ * - fixed 伪元素避免滚动时重绘，不参与布局与点击
+ */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(60vmax 60vmax at 105% -8%, var(--bg-glow-1), transparent 70%),
+    radial-gradient(55vmax 55vmax at -12% 108%, var(--bg-glow-2), transparent 72%),
+    radial-gradient(38vmax 38vmax at 55% 42%, var(--bg-glow-3), transparent 78%),
+    radial-gradient(circle at 1px 1px, var(--bg-dot) 1px, transparent 0);
+  background-size: auto, auto, auto, 22px 22px;
 }
 
 /* 设置 → 外观：开启「使用思源宋体」后切换整个应用的字体族 */
@@ -683,4 +717,123 @@ section {
   .app-shell-immersive {
     padding-bottom: calc(12px + env(safe-area-inset-bottom));
   }
+}
+
+/* ---------- 液态玻璃外观（iOS 26 风格） ----------
+ * 仅在外观设置中开启（html[data-glass="on"]），默认关闭时完全使用原样式。
+ * 只调整半透明底色、磨砂、高光、圆角与阴影，不改变任何布局尺寸。
+ */
+:root[data-glass="on"] {
+  --surface: rgba(255, 255, 255, 0.58);
+  --surface-subtle: rgba(255, 255, 255, 0.42);
+  --border: rgba(31, 35, 40, 0.12);
+  --border-muted: rgba(31, 35, 40, 0.07);
+
+  --glass-sheen-a: rgba(255, 255, 255, 0.78);
+  --glass-sheen-b: rgba(255, 255, 255, 0.16);
+  --glass-rim: rgba(255, 255, 255, 0.95);
+  --glass-nav-bg: rgba(255, 255, 255, 0.68);
+  --glass-nav-shadow: 0 -12px 30px -16px rgba(31, 35, 40, 0.24);
+  --glass-shadow:
+    0 22px 44px -24px rgba(31, 35, 40, 0.35),
+    0 6px 16px -8px rgba(31, 35, 40, 0.12),
+    inset 0 1px 0 var(--glass-rim),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.35);
+  --glass-accent-shadow: rgba(31, 136, 61, 0.38);
+}
+
+:root[data-theme="dark"][data-glass="on"] {
+  --surface: rgba(22, 27, 34, 0.56);
+  --surface-subtle: rgba(33, 38, 45, 0.5);
+  --border: rgba(240, 246, 252, 0.14);
+  --border-muted: rgba(240, 246, 252, 0.08);
+
+  --glass-sheen-a: rgba(255, 255, 255, 0.1);
+  --glass-sheen-b: rgba(255, 255, 255, 0.02);
+  --glass-rim: rgba(255, 255, 255, 0.18);
+  --glass-nav-bg: rgba(22, 27, 34, 0.72);
+  --glass-nav-shadow: 0 -12px 32px -14px rgba(0, 0, 0, 0.65);
+  --glass-shadow:
+    0 24px 48px -24px rgba(0, 0, 0, 0.75),
+    0 6px 18px -8px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 var(--glass-rim),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.04);
+  --glass-accent-shadow: rgba(35, 134, 54, 0.55);
+}
+
+/* 卡片：半透明磨砂 + 斜向柔光 + 顶部高光，圆角放大但尺寸不变 */
+:root[data-glass="on"] .app-shell section {
+  border-radius: 20px !important;
+  background-image: linear-gradient(
+    155deg,
+    var(--glass-sheen-a),
+    var(--glass-sheen-b) 46%,
+    transparent 88%
+  );
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+}
+
+/* 主按钮：胶囊形 + 顶部镜面高光 + 柔和投影 */
+:root[data-glass="on"] .btn-primary {
+  border-radius: 999px;
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.3),
+    rgba(255, 255, 255, 0) 58%
+  );
+  box-shadow:
+    0 10px 22px -10px var(--glass-accent-shadow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+/* 胶囊标签与底部「更多」菜单项 */
+:root[data-glass="on"] .tab-button {
+  border-radius: 999px;
+}
+
+:root[data-glass="on"] .bottom-nav-more-menu {
+  background-color: var(--glass-nav-bg);
+  border-radius: 20px;
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  backdrop-filter: blur(22px) saturate(180%);
+}
+
+:root[data-glass="on"] .bottom-nav-more-item {
+  border-radius: 14px;
+}
+
+/* 底部导航：悬浮磨砂玻璃条，顶部一条高光边 */
+:root[data-glass="on"] .bottom-nav {
+  background-color: var(--glass-nav-bg);
+  border-top-color: var(--glass-rim);
+  border-radius: 22px 22px 0 0;
+  box-shadow:
+    var(--glass-nav-shadow),
+    inset 0 1px 0 var(--glass-rim);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  backdrop-filter: blur(22px) saturate(180%);
+}
+
+/* 弹窗：遮罩轻微模糊 + 玻璃面板 */
+:root[data-glass="on"] .overlay-fade {
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+:root[data-glass="on"] .modal-pop,
+:root[data-glass="on"] [role="dialog"] {
+  border-radius: 24px !important;
+  box-shadow: var(--glass-shadow) !important;
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+  backdrop-filter: blur(26px) saturate(180%);
+}
+
+/* 文本输入框：聚焦时柔和光圈（不改变尺寸） */
+:root[data-glass="on"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):focus,
+:root[data-glass="on"] select:focus,
+:root[data-glass="on"] textarea:focus {
+  box-shadow: 0 0 0 3px var(--accent-bg);
 }

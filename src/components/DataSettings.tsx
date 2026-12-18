@@ -13,6 +13,15 @@ import {
   clearClassifyWrongBook,
   loadClassifyWrongEntries,
 } from "../storage/classifyWrongbook";
+import {
+  clearGrammarProgress,
+  loadGrammarProgress,
+} from "../storage/grammarProgress";
+import {
+  clearGrammarWrongBook,
+  loadGrammarWrongEntries,
+} from "../storage/grammarWrongbook";
+import { clearGrammarCache } from "../grammar/cache";
 
 type Status = { type: "ok" | "error"; text: string } | null;
 
@@ -45,6 +54,8 @@ export default function DataSettings({ onChanged }: { onChanged: () => void }) {
         loadWrongBook(),
         loadClassifyProgress(),
         loadClassifyWrongEntries(),
+        loadGrammarProgress(),
+        loadGrammarWrongEntries(),
       );
       const fileName = exportFileName();
       const native = window.BNMBNative;
@@ -104,6 +115,10 @@ export default function DataSettings({ onChanged }: { onChanged: () => void }) {
     clearWrongBook();
     clearClassifyProgress();
     clearClassifyWrongBook();
+    clearGrammarProgress();
+    clearGrammarWrongBook();
+    // 语法题库属于可重新下载的缓存，一并清理
+    clearGrammarCache();
     setStatus({ type: "ok", text: "已清除全部学习数据。" });
     onChanged();
   };
