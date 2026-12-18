@@ -171,7 +171,7 @@ base64 -w0 android/keystore/bnmb-release.jks > keystore.b64
 
 工作流会依次执行：安装依赖 → 单元测试 → 构建 Web 资源 → 解码密钥 → `assembleRelease` → 校验签名 → 打包 `BNMB_android-v<版本>.apk` / `BNMB_android-v0.3.0-migrate.apk` / `latest.json` / `SHA256SUMS` → 上传构建产物。密钥仅在运行器临时目录生成，构建结束后随运行器销毁。
 
-推送 `v*` 标签时，工作流会额外用 `softprops/action-gh-release` 自动创建 GitHub 发行版，附件即上面四类文件。发行版初始说明由 GitHub 依据提交历史自动生成；随后 [`sync-release-notes.yml`](../../.github/workflows/sync-release-notes.yml) 会在「发行版发布」或推送 `docs/releases/<tag>.md` 时，用同名的仓库内中文更新日志覆盖发行版说明（客户端更新日志读取的正是该 body）。手动触发（`workflow_dispatch`）不创建发行版。
+推送 `v*` 标签时，工作流会额外用 `softprops/action-gh-release` 自动创建 GitHub 发行版，附件即上面四类文件。发行版初始说明由 GitHub 依据提交历史自动生成，随后同一工作流会用仓库内的 `docs/releases/<tag>.md` 覆盖为中文更新日志（客户端更新的日志读取的正是该 body）；[`sync-release-notes.yml`](../../.github/workflows/sync-release-notes.yml) 作为补充，在推送 `docs/releases/**` 或手动触发时同步最新发行版说明。手动触发（`workflow_dispatch`）不创建发行版。
 
 因此标准发版只需四步：改版本号与 `docs/releases/<tag>.md` 并提交 → 打标签推送 → 等 Actions 完成 → 手动发 Gitee 镜像。
 

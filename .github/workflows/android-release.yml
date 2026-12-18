@@ -138,6 +138,21 @@ jobs:
           prerelease: false
           generate_release_notes: true
 
+      - name: Sync Chinese release notes
+        # 客户端从发行版 body 读取更新日志；GITHUB_TOKEN 创建的发行版不会触发 release 事件，
+        # 因此在这里直接用仓库内的 docs/releases/<tag>.md 覆盖自动生成的英文说明。
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          FILE="docs/releases/${GITHUB_REF_NAME}.md"
+          if [ -f "$FILE" ]; then
+            gh release edit "$GITHUB_REF_NAME" --notes-file "$FILE"
+            echo "已用 $FILE 更新发行版说明"
+          else
+            echo "跳过：$FILE 不存在"
+          fi
+
       - name: Cleanup keystore
         if: always()
         run: rm -f android/keystore/bnmb-release.jks

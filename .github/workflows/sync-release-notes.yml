@@ -12,6 +12,13 @@ on:
     branches: [main]
     paths:
       - "docs/releases/**"
+      - ".github/workflows/sync-release-notes.yml"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "要更新说明的发行版 tag（留空则取最新发行版）"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -25,9 +32,11 @@ jobs:
       - name: Update release body
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          TAG="${{ github.event.release.tag_name }}"
+          TAG="${EVENT_TAG:-$INPUT_TAG}"
           if [ -z "$TAG" ]; then
             TAG=$(gh release view --json tagName -q .tagName)
           fi
