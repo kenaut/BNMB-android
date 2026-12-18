@@ -1,0 +1,40 @@
+name: Sync Release Notes
+
+# 发版后把仓库内的中文更新日志同步到 GitHub 发行版说明：
+# - 推送 docs/releases/<tag>.md 时更新最新发行版
+# - 发布新发行版时自动匹配同名说明文件
+# 客户端「版本更新」读取的正是发行版 body，因此这里只使用仓库内置令牌，无需本地凭据。
+
+on:
+  release:
+    types: [published]
+  push:
+    branches: [main]
+    paths:
+      - "docs/releases/**"
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Update release body
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${{ github.event.release.tag_name }}"
+          if [ -z "$TAG" ]; then
+            TAG=$(gh release view --json tagName -q .tagName)
+          fi
+          FILE="docs/releases/${TAG}.md"
+          if [ ! -f "$FILE" ]; then
+            echo "跳过：$FILE 不存在"
+            exit 0
+          fi
+          gh release edit "$TAG" --notes-file "$FILE"
+          echo "已用 $FILE 更新 $TAG 的发行版说明"
