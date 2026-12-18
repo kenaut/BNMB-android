@@ -159,7 +159,15 @@ class UpdateManager {
                 state.put("latestVersion", latest);
                 state.put("changelog", last.optString("changelog", ""));
                 state.put("apkName", last.optString("apkName", ""));
-                state.put("size", last.optLong("size", 0));
+                // 已缓存时优先使用缓存文件的实际大小，避免界面显示空括号
+                long size = last.optLong("size", 0);
+                if (newer && hasCache && cached != null) {
+                    long cachedSize = cached.optLong("size", 0);
+                    if (cachedSize > 0) {
+                        size = cachedSize;
+                    }
+                }
+                state.put("size", size);
                 state.put("source", last.optString("source", ""));
             }
         } catch (Exception ignored) {

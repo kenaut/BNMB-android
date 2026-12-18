@@ -15,7 +15,6 @@ export interface UpdateState {
   /** 安装包已缓存到本地，可直接安装 */
   cached: boolean;
 }
-
 interface UpdateBridge {
   checkUpdate?: (mirror?: string) => void;
   checkInBackground?: () => void;
@@ -62,14 +61,16 @@ export function syncUpdatePrefs(config: UpdateConfig = loadUpdateConfig()): void
 function parseState(raw: string | undefined | null): UpdateState | null {
   if (!raw) return null;
   try {
-    const parsed = JSON.parse(raw) as Partial<UpdateState>;
+    const parsed = JSON.parse(raw) as Partial<UpdateState> & { apkSize?: number };
     if (!parsed || typeof parsed !== "object") return null;
+    // 检查结果用 apkSize 字段，缓存状态用 size 字段，两者都兼容，避免缓存大小显示为空
+    const size = parsed.size ?? parsed.apkSize;
     return {
       available: Boolean(parsed.available),
       latestVersion: parsed.latestVersion,
       changelog: parsed.changelog,
       apkName: parsed.apkName,
-      size: parsed.size,
+      size: typeof size === "number" && size > 0 ? size : undefined,
       source: parsed.source,
       cached: Boolean(parsed.cached),
     };

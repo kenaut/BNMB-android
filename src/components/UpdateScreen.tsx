@@ -470,7 +470,8 @@ export default function UpdateScreen({ onBack }: { onBack: () => void }) {
           </div>
           {cachedReady && (
             <div style={{ fontSize: 12, color: "var(--success)", marginBottom: 8 }}>
-              安装包已缓存（{formatSize(cached?.size)}），无需重新下载，点击下方按钮可直接安装。
+              安装包已缓存{cached?.size ? `（${formatSize(cached.size)}）` : ""}
+              ，无需重新下载，点击下方按钮可直接安装。
             </div>
           )}
           {info?.changelog?.trim() ? (

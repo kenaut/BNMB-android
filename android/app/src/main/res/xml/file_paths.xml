@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 仅暴露缓存目录下的 updates/ 给系统安装器读取更新包 -->
+<!-- 只向系统安装器暴露更新包目录：files/updates（后台缓存主目录）与 cache/updates（兜底目录） -->
 <paths>
-    <cache-path name="updates" path="updates/" />
+    <files-path name="updates_files" path="updates/" />
+    <cache-path name="updates_cache" path="updates/" />
 </paths>
