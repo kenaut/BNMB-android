@@ -26,7 +26,7 @@ export default function ResultScreen({ result, questions, onRestart, onHome }: R
 
   return (
     <section
-      className="fade-slide-in"
+      className="result-pop"
       style={{
         backgroundColor: "var(--surface)",
         border: "1px solid var(--border)",
@@ -76,6 +76,7 @@ export default function ResultScreen({ result, questions, onRestart, onHome }: R
               return (
                 <li
                   key={i}
+                  className="list-in"
                   style={{
                     display: "flex",
                     alignItems: "center",

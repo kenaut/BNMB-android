@@ -1,25 +1,34 @@
-import { memo, useCallback, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { AccountProvider, useAccount } from "./account/AccountProvider";
 import { AuthProvider } from "./auth/AuthProvider";
 import AccountChooser from "./components/AccountChooser";
+import AccountSyncScreen from "./components/AccountSyncScreen";
 import ClassifyTraining from "./components/ClassifyTraining";
 import FriendsPage from "./components/FriendsPage";
 import LearnScreen from "./components/LearnScreen";
 import LeaderboardPage from "./components/LeaderboardPage";
 import SettingsScreen, { ModeSelectModal } from "./components/SettingsScreen";
 import SyncConflictModal from "./components/SyncConflictModal";
+import UpdatePromptModal from "./components/UpdatePromptModal";
 import Training, { type PracticeActivity } from "./training/Training";
 import UpdateScreen from "./components/UpdateScreen";
 import VerbTable from "./components/VerbTable";
 import { loadProgress, PROGRESS_CHANGED_EVENT, saveProgress } from "./storage/persistence";
 import { syncReminderToNative } from "./notifications/native";
 import type { PracticeMode } from "./storage/progress";
-import { SyncProvider } from "./sync/SyncProvider";
+import { SyncProvider, useSync } from "./sync/SyncProvider";
 import { useAppFont } from "./theme/useAppFont";
 import { useTheme } from "./theme/useTheme";
+import { installCachedUpdate } from "./update/native";
+import { useUpdateWatcher } from "./update/useUpdateWatcher";
 
 type Tab = "home" | "learn" | "classify" | "table" | "leaderboard" | "friends" | "settings";
+
+/** 标签页切换时淡出 / 淡入的时长（毫秒） */
+const TAB_FADE_MS = 140;
+/** 新页面从左侧滑入的时长（毫秒，需与 CSS 动画一致） */
+const TAB_SLIDE_MS = 280;
 
 // 各标签页保持挂载后，缓存组件实例：切换标签时未变化的页面不再重复渲染
 const MemoTraining = memo(Training);
@@ -43,9 +52,22 @@ export default function App() {
   );
 }
 
-/** 首次进入门禁：加载中 / 账户选择页 / 主界面 */
+/** 首次进入门禁：加载中 / 账户选择页 / 登录后首次同步 / 主界面 */
 function AppGate() {
-  const { entry } = useAccount();
+  const { entry, type } = useAccount();
+  const { initialSyncDone } = useSync();
+  // 同步失败或离线时允许用户先进入主界面（本机数据仍可用）
+  const [skipSync, setSkipSync] = useState(false);
+  // 进入云端模式后加载页至少展示 600ms，避免同步瞬间完成时闪一下就跳走
+  const [gateHeldLongEnough, setGateHeldLongEnough] = useState(true);
+
+  useEffect(() => {
+    if (type !== "cloud") return;
+    setGateHeldLongEnough(false);
+    const timer = window.setTimeout(() => setGateHeldLongEnough(true), 600);
+    return () => window.clearTimeout(timer);
+  }, [type]);
+
   if (entry === "loading") {
     return (
       <main className="app-shell">
@@ -54,6 +76,15 @@ function AppGate() {
     );
   }
   if (entry === "chooser") return <AccountChooser />;
+  // 云端账户登录后先完成首次同步（或处理冲突）再进入主界面
+  if (type === "cloud" && !skipSync && (!initialSyncDone || !gateHeldLongEnough)) {
+    return (
+      <>
+        <AccountSyncScreen onSkip={() => setSkipSync(true)} />
+        <SyncConflictModal />
+      </>
+    );
+  }
   return <AppShell />;
 }
 
@@ -75,6 +106,27 @@ function AppShell() {
   const [activity, setActivity] = useState<PracticeActivity>("scored");
   const theme = useTheme();
   const appFont = useAppFont();
+  /** 后台更新检查：发现新版本时提供弹窗与设置入口标记 */
+  const updateWatcher = useUpdateWatcher();
+  /** 标签切换时的淡出 / 淡入过渡（旧页面淡出，新页面从左侧滑入） */
+  const [fading, setFading] = useState(false);
+  /** 新页面入场动画开关：切换完成后重新触发从左侧滑入 */
+  const [entering, setEntering] = useState(false);
+  const tabRef = useRef<Tab>("home");
+  tabRef.current = tab;
+  const immersiveRef = useRef(immersive);
+  immersiveRef.current = immersive;
+  const fadingRef = useRef(false);
+  const fadeTimerRef = useRef<number | null>(null);
+  /** 切换标签时设置页要停留的二级页面（从更新弹窗直达更新页） */
+  const targetSettingsPageRef = useRef<"root" | "update">("root");
+
+  useEffect(
+    () => () => {
+      if (fadeTimerRef.current !== null) window.clearTimeout(fadeTimerRef.current);
+    },
+    [],
+  );
 
   // 通知与提醒：启动时同步一次配置；学习进度变化 / 回到前台时同步最新连胜状态
   useEffect(() => {
@@ -97,22 +149,57 @@ function AppShell() {
   );
 
   // 切换主标签时回到设置首页，避免下次进入设置仍停留在版本更新页
-  const openTab = useCallback(
-    (next: Tab) => {
-      if (immersive) return;
+  const openTab = useCallback((next: Tab, settingsPageTarget: "root" | "update" = "root") => {
+    if (immersiveRef.current) return;
+    // 已在当前标签：仅收起「更多」菜单并切到目标二级页，不重复播放切换动画
+    if (tabRef.current === next) {
+      setMoreOpen(false);
+      setSettingsPage(settingsPageTarget);
+      return;
+    }
+    if (fadingRef.current) return;
+    fadingRef.current = true;
+    targetSettingsPageRef.current = settingsPageTarget;
+    setFading(true);
+    setEntering(false);
+    setMoreOpen(false);
+    // 先淡出旧页面，再切换标签并用「从左侧滑入」动画呈现新页面
+    fadeTimerRef.current = window.setTimeout(() => {
+      fadeTimerRef.current = null;
       setVisited((prev) => (prev.has(next) ? prev : new Set(prev).add(next)));
       setTab(next);
-      setSettingsPage("root");
-      setMoreOpen(false);
-    },
-    [immersive],
-  );
+      setSettingsPage(targetSettingsPageRef.current);
+      fadingRef.current = false;
+      setFading(false);
+      setEntering(true);
+      fadeTimerRef.current = window.setTimeout(() => {
+        fadeTimerRef.current = null;
+        setEntering(false);
+      }, TAB_SLIDE_MS);
+    }, TAB_FADE_MS);
+  }, []);
 
   /** 信息卡上的「重新登录」跳到设置页 */
   const openSettings = useCallback(() => openTab("settings"), [openTab]);
 
   const backToSettings = useCallback(() => setSettingsPage("root"), []);
   const openUpdate = useCallback(() => setSettingsPage("update"), []);
+
+  /** 更新弹窗 / 通知入口：直达「版本更新」页 */
+  const openUpdatePage = useCallback(() => {
+    if (immersiveRef.current) return;
+    if (tabRef.current === "settings") {
+      setSettingsPage("update");
+      return;
+    }
+    openTab("settings", "update");
+  }, [openTab]);
+
+  /** 弹窗「立即更新」：已缓存则直接拉起安装器，否则打开更新页下载 */
+  const installFromPrompt = useCallback(() => {
+    if (updateWatcher.prompt?.cached && installCachedUpdate()) return;
+    openUpdatePage();
+  }, [updateWatcher.prompt, openUpdatePage]);
 
   const chooseMode = (m: PracticeMode) => {
     saveProgress({ ...loadProgress(), practiceMode: m });
@@ -140,7 +227,14 @@ function AppShell() {
       )}
       {!immersive && <p className="subtitle">天天变，烦不烦？</p>}
 
-      <div>
+      {/* 页面容器：切换标签时旧页面淡出，新页面从左侧滑入，内容仍保持挂载 */}
+      <div
+        className={entering ? "page-slide-in" : undefined}
+        style={{
+          opacity: fading ? 0 : 1,
+          transition: `opacity ${TAB_FADE_MS}ms var(--ease-out)`,
+        }}
+      >
         {visited.has("home") && (
           <TabPanel active={tab === "home"}>
             <MemoTraining
@@ -189,6 +283,7 @@ function AppShell() {
                 appFont={appFont.font}
                 onFontChange={appFont.changeFont}
                 onOpenUpdate={openUpdate}
+                updateAvailable={updateWatcher.available?.latestVersion ?? null}
               />
             )}
           </TabPanel>
@@ -245,6 +340,21 @@ function AppShell() {
 
       {mode === undefined && <ModeSelectModal onChoose={chooseMode} />}
       <SyncConflictModal />
+      {updateWatcher.prompt && (
+        <UpdatePromptModal
+          update={updateWatcher.prompt}
+          onInstall={() => {
+            updateWatcher.dismissPrompt(false);
+            installFromPrompt();
+          }}
+          onLater={() => updateWatcher.dismissPrompt(false)}
+          onOpenDetails={() => {
+            updateWatcher.dismissPrompt(false);
+            openUpdatePage();
+          }}
+          onIgnore={() => updateWatcher.dismissPrompt(true)}
+        />
+      )}
     </main>
   );
 }

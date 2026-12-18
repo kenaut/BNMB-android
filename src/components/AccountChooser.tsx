@@ -1,6 +1,8 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useAccount } from "../account/AccountProvider";
 import type { LegalDocument } from "../legal/documents";
+import { applyBackup } from "../storage/backup";
+import { parseImport } from "../storage/persistence";
 import AuthForm from "./AuthForm";
 import LegalDialog from "./LegalDialog";
 import { linkButtonStyle } from "./AuthForm";
@@ -8,13 +10,37 @@ import { linkButtonStyle } from "./AuthForm";
 type ChooserView = "choice" | "login" | "register";
 
 /**
- * 首次进入的账户选择页：登录云端账号 / 注册云端账号 / 使用本地账户。
+ * 首次进入的账户选择页：登录云端账号 / 注册云端账号 / 使用本地账户 / 导入本地账号配置文件。
  * 本地账户无需注册或登录即可使用完整的练习功能。
  */
 export default function AccountChooser() {
   const { chooseLocal, chooseCloud } = useAccount();
   const [view, setView] = useState<ChooserView>("choice");
   const [legalOpen, setLegalOpen] = useState<LegalDocument["id"] | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  /** 导入 JSON 备份：写入本机后直接以本地账户进入主界面 */
+  const importFile = async (file: File) => {
+    setImportError(null);
+    const parsed = parseImport(await file.text());
+    if (!parsed.ok) {
+      setImportError(`导入失败：${parsed.error}`);
+      return;
+    }
+    if (
+      !window.confirm(
+        "导入将覆盖当前设备上的学习数据（累计统计、连续天数、历史成绩、错题本），并以本地账户进入。确定继续吗？",
+      )
+    ) {
+      return;
+    }
+    if (!applyBackup(parsed)) {
+      setImportError("导入失败：当前浏览器无法写入本地存储。");
+      return;
+    }
+    chooseLocal();
+  };
 
   return (
     <main className="app-shell">
@@ -55,6 +81,30 @@ export default function AccountChooser() {
               desc="无需注册或登录，直接在当前离线设备上练习，数据保存在本机。"
               onClick={chooseLocal}
             />
+            <EntryButton
+              title="导入本地账号配置文件"
+              desc="从导出备份（JSON）恢复学习数据，并以本地账户进入；无需登录。"
+              onClick={() => {
+                setImportError(null);
+                fileRef.current?.click();
+              }}
+            />
+            <input
+              ref={fileRef}
+              type="file"
+              accept="application/json,.json"
+              style={{ display: "none" }}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) void importFile(file);
+                e.target.value = "";
+              }}
+            />
+            {importError && (
+              <p role="alert" style={{ margin: 0, fontSize: 13, color: "var(--danger)" }}>
+                {importError}
+              </p>
+            )}
           </div>
         ) : (
           <div style={{ display: "grid", gap: 12 }}>

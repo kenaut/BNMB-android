@@ -27,8 +27,9 @@ val hasReleaseSigning = !releaseStoreFile.isNullOrBlank() &&
     !releaseKeyPassword.isNullOrBlank()
 
 // Beta 测试包专用版本：与正式版独立（随机生成），便于多版本并存测试；正式版不受影响
-val betaVersionCode = 947318
-val betaVersionName = "0.7.1-beta.318"
+// 版本号刻意低于当前正式版（0.9.0），用于实测后台检查、更新弹窗与缓存安装流程
+val betaVersionCode = 947320
+val betaVersionName = "0.7.9-beta.320"
 
 android {
     namespace = "com.kenaut.bnmb"
@@ -38,8 +39,8 @@ android {
         applicationId = "com.kenaut.bnmb"
         minSdk = 24
         targetSdk = 34
-        versionCode = 12
-        versionName = "0.8.0"
+        versionCode = 13
+        versionName = "0.9.0"
         manifestPlaceholders["appLabel"] = "变にまび"
     }
 

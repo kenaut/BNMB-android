@@ -18,6 +18,8 @@ import {
   syncReminderToNative,
   type NotificationPermissionState,
 } from "../notifications/native";
+import { loadUpdateConfig, saveUpdateConfig } from "../update/config";
+import { syncUpdatePrefs } from "../update/native";
 
 const cardStyle: React.CSSProperties = {
   backgroundColor: "var(--surface)",
@@ -59,6 +61,8 @@ export default function NotificationSettings() {
   );
   const [progress] = useState(() => loadProgress());
   const [testSent, setTestSent] = useState(false);
+  /** 发现新版本时的系统通知开关（默认开启，关掉不影响应用内提示） */
+  const [updateNotify, setUpdateNotify] = useState(() => loadUpdateConfig().notify);
 
   const today = toLocalDate(Date.now());
   const preview = previewReminder(config, progress.streak, today);
@@ -102,6 +106,18 @@ export default function NotificationSettings() {
 
   function pickMode(mode: ReminderMode) {
     apply({ mode, times: config.times });
+  }
+
+  /** 更新推送：保存偏好并同步给原生（关闭后后台仍会检查，只是不弹系统通知） */
+  function toggleUpdateNotify(next: boolean) {
+    setUpdateNotify(next);
+    const updateConfig = { ...loadUpdateConfig(), notify: next };
+    saveUpdateConfig(updateConfig);
+    syncUpdatePrefs(updateConfig);
+    if (next && nativeAvailable && permission !== "granted") {
+      requestNotificationPermission();
+      setTimeout(() => setPermission(getNotificationPermission()), 1600);
+    }
   }
 
   function updateTime(index: number, value: string) {
@@ -200,6 +216,65 @@ export default function NotificationSettings() {
             );
           })}
         </div>
+      </section>
+
+      <section style={cardStyle}>
+        <h2 style={sectionTitleStyle}>更新推送</h2>
+        <p style={sectionDescStyle}>
+          后台发现新版本时发送系统通知，点开即可直接更新；关闭后仍会在设置页标记「发现新版本」。
+        </p>
+        <button
+          type="button"
+          onClick={() => toggleUpdateNotify(!updateNotify)}
+          aria-pressed={updateNotify}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            width: "100%",
+            minHeight: 48,
+            padding: "10px 14px",
+            border: "1px solid var(--border)",
+            borderRadius: 10,
+            backgroundColor: "var(--surface)",
+            color: "var(--text)",
+            cursor: "pointer",
+            textAlign: "left",
+          }}
+        >
+          <span style={{ display: "grid", gap: 2 }}>
+            <span style={{ fontSize: 15, fontWeight: 600 }}>更新推送通知</span>
+            <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+              {updateNotify ? "已开启，发现新版本会通知你" : "已关闭，不再发送更新通知"}
+            </span>
+          </span>
+          <span
+            aria-hidden
+            style={{
+              width: 46,
+              height: 26,
+              flexShrink: 0,
+              borderRadius: 999,
+              padding: 3,
+              boxSizing: "border-box",
+              backgroundColor: updateNotify ? "var(--accent)" : "var(--border)",
+              transition: "background-color 160ms var(--ease-out)",
+            }}
+          >
+            <span
+              style={{
+                display: "block",
+                width: 20,
+                height: 20,
+                borderRadius: "50%",
+                backgroundColor: "#fff",
+                transform: updateNotify ? "translateX(20px)" : "translateX(0)",
+                transition: "transform 160ms var(--ease-spring)",
+              }}
+            />
+          </span>
+        </button>
       </section>
 
       {config.mode === "custom" && (

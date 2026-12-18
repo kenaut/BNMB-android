@@ -128,7 +128,7 @@ public class MainActivity extends Activity {
                 .build();
 
         webView = new WebView(this);
-        webView.setBackgroundColor(BACKGROUND_COLOR);
+        webView.setBackgroundColor(isNightMode() ? DARK_BACKGROUND_COLOR : BACKGROUND_COLOR);
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
 
         WebSettings settings = webView.getSettings();
@@ -160,6 +160,8 @@ public class MainActivity extends Activity {
                 }
                 // 开发者链接等外部跳转改由系统打开，重复注入由页面内的标记拦截
                 view.evaluateJavascript(EXTERNAL_LINK_SCRIPT, null);
+                // 首次安装启动时询问一次通知权限（更新推送与练习提醒都需要）
+                view.postDelayed(MainActivity.this::requestNotificationPermissionOnce, 800);
             }
 
             @Override
@@ -223,7 +225,8 @@ public class MainActivity extends Activity {
         content.addView(webView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         splashView = new ImageView(this);
-        splashView.setBackgroundColor(BACKGROUND_COLOR);
+        // 启动图跟随系统深色模式：背景与图片资源自动使用 values-night / drawable-night 变体
+        splashView.setBackgroundColor(isNightMode() ? DARK_BACKGROUND_COLOR : BACKGROUND_COLOR);
         splashView.setImageResource(R.drawable.splash_brand);
         splashView.setScaleType(ImageView.ScaleType.CENTER);
         splashView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -338,8 +341,27 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 站内页面继续由 WebView 加载，外部 http(s) / mailto / tel 交给系统处理 */
-    private boolean handleExternalNavigation(Uri uri) {
+    /**
+     * 首次安装启动后询问一次通知权限：
+     * 更新推送与练习提醒都依赖该权限，被拒绝后不再重复弹系统框，
+     * 用户可随时在设置页重新授权或前往系统设置。
+     */
+    private void requestNotificationPermissionOnce() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return;
+        android.content.SharedPreferences prefs =
+                getSharedPreferences("bnmb_app", MODE_PRIVATE);
+        if (prefs.getBoolean("notificationAsked", false)) return;
+        prefs.edit().putBoolean("notificationAsked", true).apply();
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                == PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
+        requestPermissions(
+                new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                NOTIFICATION_PERMISSION_REQUEST);
+    }
+
+    /** 站内页面继续由 WebView 加载，外部 http(s) / mailto / tel 交给系统处理 */    private boolean handleExternalNavigation(Uri uri) {
         if (uri == null) return false;
         String scheme = uri.getScheme();
         if (scheme == null) return false;
@@ -631,13 +653,36 @@ public class MainActivity extends Activity {
     /** 版本更新：检查与下载都在后台线程执行，结果通过 JS 回调返回 */
     private class UpdateBridge {
         @JavascriptInterface
-        public void checkUpdate() {
-            updateManager.check();
+        public void checkUpdate(String mirror) {
+            updateManager.check(mirror, false);
+        }
+
+        @JavascriptInterface
+        public void checkInBackground() {
+            updateManager.check(null, true);
         }
 
         @JavascriptInterface
         public void downloadUpdate(String url, String apkName, String sha256) {
             updateManager.download(url, apkName, sha256);
+        }
+
+        /** 安装后台缓存的安装包（无需重新下载） */
+        @JavascriptInterface
+        public void installCachedUpdate() {
+            updateManager.installCached();
+        }
+
+        /** 缓存的更新状态（JSON），供网页启动时直接展示入口标记 */
+        @JavascriptInterface
+        public String getUpdateState() {
+            return updateManager.getState();
+        }
+
+        /** 同步更新偏好：镜像 / 是否推送通知 / 「下次不要提示」的版本 */
+        @JavascriptInterface
+        public void setUpdatePrefs(String json) {
+            updateManager.setPrefs(json);
         }
     }
 
@@ -657,6 +702,18 @@ public class MainActivity extends Activity {
         @Override
         public void onDownloadResult(JSONObject result) {
             evaluateJs("window.__bnmbDownloadResult && window.__bnmbDownloadResult("
+                    + JSONObject.quote(result.toString()) + ")");
+        }
+
+        @Override
+        public void onUpdateAvailable(JSONObject result) {
+            evaluateJs("window.__bnmbUpdateAvailable && window.__bnmbUpdateAvailable("
+                    + JSONObject.quote(result.toString()) + ")");
+        }
+
+        @Override
+        public void onInstallResult(JSONObject result) {
+            evaluateJs("window.__bnmbInstallResult && window.__bnmbInstallResult("
                     + JSONObject.quote(result.toString()) + ")");
         }
     };

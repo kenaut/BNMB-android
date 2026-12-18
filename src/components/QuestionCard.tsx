@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { playSound } from "../audio/sound";
-import { FORM_LABELS, VERB_TYPE_LABELS } from "../domain/conjugate";
+import { FORM_LABELS, VERB_TYPE_LABELS, conjugate } from "../domain/conjugate";
+import { demoVerbFor, formRule } from "../domain/guides";
 import { getSpecialTags } from "../domain/special";
 import type { Question } from "../quiz/quiz";
 import { checkAnswer, checkChoice } from "../quiz/quiz";
@@ -9,6 +10,18 @@ import { isTtsReady, loadTtsConfig } from "../tts/config";
 import { playSpeech } from "../tts/speech";
 import RubyText from "./RubyText";
 import { useImeEnter } from "./useImeEnter";
+
+/** 次要按钮（提示 / 看答案）样式 */
+const secondaryBtnStyle: React.CSSProperties = {
+  minHeight: 40,
+  padding: "8px 18px",
+  fontSize: 15,
+  border: "1px solid var(--border)",
+  borderRadius: 6,
+  cursor: "pointer",
+  backgroundColor: "var(--surface-subtle)",
+  color: "var(--text)",
+};
 
 /** 朗读喇叭图标（仅在 TTS 接入可用时显示） */
 function SpeakerIcon() {
@@ -45,6 +58,8 @@ export default function QuestionCard({
   const [input, setInput] = useState("");
   const [result, setResult] = useState<boolean | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
+  /** 提示面板：展示当前形态的变形教程，使用提示不影响判分 */
+  const [hintOpen, setHintOpen] = useState(false);
   // 做题偏好：组件挂载时读取一次（切换设置后从主页重新进入即生效）
   const [prefs] = useState(() => loadProgress().preferences);
   // TTS 朗读：只有连接测试通过的配置才显示播放按钮、自动朗读
@@ -92,6 +107,19 @@ export default function QuestionCard({
   };
 
   const ime = useImeEnter(() => (result === null ? check() : onContinue()));
+
+  // 提示内容：当前形态的变形教程 + 同类演示动词的示例（排除本题动词，避免直接给出答案）
+  const rule = formRule(question.form, question.verb.type);
+  const demo = demoVerbFor(question.verb.type, question.verb.id);
+  const demoForm = demo ? conjugate(demo, question.form) : null;
+
+  /** 看答案：直接判定为答错（计入正确率与错题本），并给出正确答案 */
+  const reveal = () => {
+    if (result !== null) return;
+    setResult(false);
+    playFeedback(false);
+    onAnswered?.(false, "看答案");
+  };
 
   // 自动朗读题面（每题一次；被浏览器自动播放策略拦截时静默忽略）
   useEffect(() => {
@@ -291,18 +319,67 @@ export default function QuestionCard({
         />
       )}
 
+      <div
+        className={hintOpen && result === null ? "expandable expandable-open" : "expandable"}
+        aria-hidden={!(hintOpen && result === null)}
+      >
+        <div className="expandable-inner">
+          <div
+            style={{
+              padding: "10px 14px",
+              borderRadius: 6,
+              border: "1px solid var(--border)",
+              backgroundColor: "var(--surface-subtle)",
+              fontSize: 14,
+              lineHeight: 1.7,
+            }}
+          >
+            <div style={{ fontWeight: 600, marginBottom: 4 }}>
+              提示 · {FORM_LABELS[question.form]}的变形教程
+            </div>
+            <div>
+              {VERB_TYPE_LABELS[question.verb.type]}：{rule.rule}
+            </div>
+            {rule.note && <div style={{ color: "var(--text-secondary)" }}>※ {rule.note}</div>}
+            {demo && demoForm && (
+              <div style={{ marginTop: 2 }}>
+                例：{demo.kanji}（{demo.kana}）→ {demoForm.kanji}
+                {demoForm.kana !== demoForm.kanji && (
+                  <span style={{ color: "var(--text-secondary)" }}>（{demoForm.kana}）</span>
+                )}
+              </div>
+            )}
+            <div style={{ marginTop: 4, fontSize: 12, color: "var(--text-tertiary)" }}>
+              使用提示不影响本局正确率。
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div style={{ marginTop: 16, display: "flex", gap: 8, flexWrap: "wrap" }}>
         {result === null ? (
-          !isChoice && (
+          <>
+            {!isChoice && (
+              <button
+                onClick={check}
+                disabled={input.trim() === ""}
+                className="btn-primary"
+                style={{ minWidth: 120 }}
+              >
+                检查
+              </button>
+            )}
             <button
-              onClick={check}
-              disabled={input.trim() === ""}
-              className="btn-primary"
-              style={{ minWidth: 120 }}
+              onClick={() => setHintOpen((open) => !open)}
+              aria-expanded={hintOpen}
+              style={secondaryBtnStyle}
             >
-              检查
+              {hintOpen ? "收起提示" : "提示"}
             </button>
-          )
+            <button onClick={reveal} style={secondaryBtnStyle}>
+              看答案
+            </button>
+          </>
         ) : (
           <button ref={continueRef} onClick={onContinue} className="btn-primary" style={{ minWidth: 120 }}>
             {continueLabel}

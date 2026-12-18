@@ -4,25 +4,14 @@ import {
   exportFileName,
   loadProgress,
   parseImport,
-  saveProgress,
   serializeProgress,
 } from "../storage/persistence";
-import {
-  clearWrongBook,
-  loadWrongBook,
-  replaceWrongBook,
-  sanitizeWrongBook,
-} from "../storage/wrongbook";
-import {
-  clearClassifyProgress,
-  loadClassifyProgress,
-  sanitizeClassifyProgress,
-  saveClassifyProgress,
-} from "../storage/classifyProgress";
+import { applyBackup } from "../storage/backup";
+import { clearWrongBook, loadWrongBook } from "../storage/wrongbook";
+import { clearClassifyProgress, loadClassifyProgress } from "../storage/classifyProgress";
 import {
   clearClassifyWrongBook,
   loadClassifyWrongEntries,
-  replaceClassifyWrongEntries,
 } from "../storage/classifyWrongbook";
 
 type Status = { type: "ok" | "error"; text: string } | null;
@@ -99,25 +88,13 @@ export default function DataSettings({ onChanged }: { onChanged: () => void }) {
       setStatus(null);
       return;
     }
-    if (saveProgress(result.progress)) {
-      // 备份中包含错题本时一并恢复；旧备份没有该字段则保留本机现有错题
-      if (result.wrongBook) {
-        const wrongBook = sanitizeWrongBook(
-          result.wrongBook.entries,
-          result.wrongBook.deleted,
-        );
-        replaceWrongBook(wrongBook.entries, wrongBook.deleted);
-      }
-      // 备份中包含形辩分类训练数据时一并恢复；旧备份没有该字段则保留本机现有数据
-      if (result.classify) {
-        saveClassifyProgress(sanitizeClassifyProgress(result.classify.progress));
-        replaceClassifyWrongEntries(result.classify.wrongBook);
-      }
-      setStatus({ type: "ok", text: "导入成功，数据已更新。" });
-      onChanged();
-    } else {
+    // 备份中包含错题本 / 形辩数据时一并恢复；旧备份没有这些字段则保留本机现有内容
+    if (!applyBackup(result)) {
       setStatus({ type: "error", text: "导入失败：当前浏览器无法写入本地存储。" });
+      return;
     }
+    setStatus({ type: "ok", text: "导入成功，数据已更新。" });
+    onChanged();
   };
 
   const handleClear = () => {

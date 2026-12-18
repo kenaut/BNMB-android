@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { playSound } from "../audio/sound";
+import { VERB_TYPE_LABELS } from "../domain/conjugate";
 import type { VerbLevel } from "../domain/types";
 import { filterVerbsByLevels, VERB_LEVELS, verbs } from "../data/verbs";
 import {
@@ -24,6 +25,7 @@ import { formatClock } from "../training/format";
 import type { PracticeActivity } from "../training/Training";
 import ClassifyHome from "./ClassifyHome";
 import ClassifyQuestionCard from "./ClassifyQuestionCard";
+import RubyText from "./RubyText";
 
 /** 分类训练默认每回合题数 */
 const CLASSIFY_ROUND_SIZE = 10;
@@ -294,6 +296,13 @@ function ClassifyResult({
   const percent = Math.round(accuracy * 100);
   const statusText =
     accuracy >= 0.8 ? "太棒了！" : accuracy >= 0.5 ? "继续加油！" : "再练一练会更好！";
+  // 做题偏好：控制逐题回顾是否显示振假名（与变形训练结果页一致）
+  const [prefs] = useState(() => loadProgress().preferences);
+  // records 与题目顺序一致（第 i 条判分记录对应 questions[i]）
+  const rows = round.questions.map((question, i) => ({
+    question,
+    record: round.records[i] as ClassifyAnswerRecord | undefined,
+  }));
 
   const summary: ClassifySessionSummary = {
     total,
@@ -308,7 +317,7 @@ function ClassifyResult({
 
   return (
     <section
-      className="fade-slide-in"
+      className="result-pop"
       style={{
         backgroundColor: "var(--surface)",
         border: "1px solid var(--border)",
@@ -337,7 +346,81 @@ function ClassifyResult({
           分类训练 XP 为变形训练的 50%，并计入火花连胜。
         </p>
       )}
-      <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap", marginTop: 24 }}>
+      {rows.length > 0 && (
+        <div style={{ marginTop: 24, textAlign: "left" }}>
+          <h3 style={{ margin: "0 0 10px", fontSize: 16 }}>逐题回顾</h3>
+          <ol style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gap: 8 }}>
+            {rows.map(({ question, record }, i) => {
+              const correctLabel = VERB_TYPE_LABELS[question.answer];
+              const ok = record?.correct ?? false;
+              return (
+                <li
+                  key={`${question.verb.id}-${i}`}
+                  className="list-in"
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 10,
+                    padding: "8px 12px",
+                    borderRadius: 6,
+                    border: `1px solid ${ok ? "var(--success-border)" : "var(--danger)"}`,
+                    backgroundColor: ok ? "var(--success-bg)" : "var(--danger-bg)",
+                  }}
+                >
+                  <span style={{ color: "var(--text-secondary)", fontSize: 13, minWidth: 24 }}>
+                    {i + 1}.
+                  </span>
+                  <span
+                    aria-label={ok ? "答对" : "答错"}
+                    style={{
+                      fontWeight: 700,
+                      color: ok ? "var(--success)" : "var(--danger)",
+                      minWidth: 18,
+                    }}
+                  >
+                    {ok ? "✓" : "✗"}
+                  </span>
+                  <span
+                    style={{
+                      flex: 1,
+                      fontSize: 18,
+                      display: "flex",
+                      alignItems: "baseline",
+                      gap: 6,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <RubyText
+                      kanji={question.verb.kanji}
+                      kana={question.verb.kana}
+                      showReading={prefs.showFurigana}
+                    />
+                    {record && !record.correct ? (
+                      <>
+                        <span style={reviewLabelStyle}>你选：</span>
+                        <span style={{ fontWeight: 600, color: "var(--danger)" }}>
+                          {record.userAnswer ?? "—"}
+                        </span>
+                        <span style={reviewLabelStyle}>正确：</span>
+                        <span style={{ fontWeight: 600, color: "var(--success)" }}>
+                          {correctLabel}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <span style={reviewLabelStyle}>类型：</span>
+                        <span style={{ fontWeight: 600 }}>{correctLabel}</span>
+                      </>
+                    )}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+      )}
+
+      <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap", marginTop: 28 }}>
         <button onClick={onAgain} className="btn-primary" style={{ minWidth: 140 }}>
           {round.scored ? "再来一局" : "再练一遍"}
         </button>
@@ -362,8 +445,10 @@ function ClassifyResult({
   );
 }
 
-function ResultStat({ label, value }: { label: string; value: string }) {
-  return (
+/** 逐题回顾里的字段标签（你选 / 正确 / 类型） */
+const reviewLabelStyle: React.CSSProperties = { fontSize: 13, color: "var(--text-secondary)" };
+
+function ResultStat({ label, value }: { label: string; value: string }) {  return (
     <div style={{ minWidth: 90 }}>
       <div style={{ fontSize: 28, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{value}</div>
       <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>{label}</div>

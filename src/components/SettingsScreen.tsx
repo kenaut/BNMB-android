@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import { playSound } from "../audio/sound";
 import appIconUrl from "../../favicon.svg";
 import AccountSettings from "./AccountSettings";
@@ -301,6 +302,8 @@ interface SettingsScreenProps {
   onFontChange: (font: AppFont) => void;
   /** 安卓专属：打开版本更新页；未传时不渲染该入口（与网页端保持组件通用） */
   onOpenUpdate?: () => void;
+  /** 后台检查到的新版本号；存在时「检查更新」入口显示「发现新版本」 */
+  updateAvailable?: string | null;
 }
 
 /** TTS 表单字段样式 */
@@ -395,6 +398,7 @@ function SettingsRow({
   title,
   desc,
   trailing,
+  trailingAccent,
   divider,
   onClick,
 }: {
@@ -402,6 +406,8 @@ function SettingsRow({
   title: string;
   desc?: string;
   trailing?: string;
+  /** 右侧文字是否强调显示（如「发现新版本」） */
+  trailingAccent?: boolean;
   divider?: boolean;
   onClick: () => void;
 }) {
@@ -442,7 +448,15 @@ function SettingsRow({
         )}
       </span>
       {trailing && (
-        <span style={{ fontSize: 13, color: "var(--text-tertiary)", flexShrink: 0 }}>
+        <span
+          style={{
+            fontSize: 13,
+            flexShrink: 0,
+            ...(trailingAccent
+              ? { color: "var(--accent)", fontWeight: 600 }
+              : { color: "var(--text-tertiary)" }),
+          }}
+        >
           {trailing}
         </span>
       )}
@@ -498,6 +512,7 @@ export default function SettingsScreen({
   appFont,
   onFontChange,
   onOpenUpdate,
+  updateAvailable,
 }: SettingsScreenProps) {
   const [page, setPage] = useState<
     | "main"
@@ -510,6 +525,35 @@ export default function SettingsScreen({
     | "tts"
     | "about"
   >("main");
+  // 子页面切换：先淡出当前页，再切换并淡入新页面（与网页端一致）
+  const [pageFading, setPageFading] = useState(false);
+  const pageFadeTimerRef = useRef<number | null>(null);
+  const goPage = useCallback(
+    (next: typeof page) => {
+      if (next === page) return;
+      setPageFading(true);
+      if (pageFadeTimerRef.current !== null) window.clearTimeout(pageFadeTimerRef.current);
+      pageFadeTimerRef.current = window.setTimeout(() => {
+        pageFadeTimerRef.current = null;
+        setPage(next);
+        setPageFading(false);
+      }, 120);
+    },
+    [page],
+  );
+  useEffect(
+    () => () => {
+      if (pageFadeTimerRef.current !== null) window.clearTimeout(pageFadeTimerRef.current);
+    },
+    [],
+  );
+  /** 各子页面统一的根样式：切换时淡出 / 淡入 */
+  const pageStyle: CSSProperties = {
+    display: "grid",
+    gap: 16,
+    opacity: pageFading ? 0 : 1,
+    transition: "opacity 120ms var(--ease-out)",
+  };
   /** 关于页内打开的用户协议 / 隐私政策 */
   const [legalDoc, setLegalDoc] = useState<LegalDocument["id"] | null>(null);
   const [mode, setMode] = useState<PracticeMode | undefined>(
@@ -669,11 +713,11 @@ export default function SettingsScreen({
 
   if (page === "profile") {
     return (
-      <div style={{ display: "grid", gap: 16 }}>
+      <div style={pageStyle}>
         <PageHeader
           title="个人中心"
           desc="账户与云同步、个人资料与学习统计；资料会随云端账号同步到其他设备。"
-          onBack={() => setPage("main")}
+          onBack={() => goPage("main")}
         />
         <AccountSettings />
         <ProfilePage />
@@ -683,11 +727,11 @@ export default function SettingsScreen({
 
   if (page === "practice") {
     return (
-      <div style={{ display: "grid", gap: 16 }}>
+      <div style={pageStyle}>
         <PageHeader
           title="练习偏好设置"
           desc="练习模式与题目显示选项，修改后立即生效。"
-          onBack={() => setPage("main")}
+          onBack={() => goPage("main")}
         />
         <section style={cardStyle}>
           <h2 style={sectionTitleStyle}>练习模式</h2>
@@ -749,11 +793,11 @@ export default function SettingsScreen({
   if (page === "general") {
     const version = readAppVersion();
     return (
-      <div style={{ display: "grid", gap: 16 }}>
+      <div style={pageStyle}>
         <PageHeader
           title="通用设置"
           desc="界面外观、字体、声音与朗读设置。"
-          onBack={() => setPage("main")}
+          onBack={() => goPage("main")}
         />
         <section style={{ ...cardStyle, padding: 0, overflow: "hidden" }}>
           <SettingsRow
@@ -773,7 +817,7 @@ export default function SettingsScreen({
             title="界面外观"
             desc="浅色 / 深色 / 跟随系统，内置字体"
             trailing={THEME_LABELS[themeMode]}
-            onClick={() => setPage("appearance")}
+            onClick={() => goPage("appearance")}
           />
           <SettingsRow
             divider
@@ -789,7 +833,7 @@ export default function SettingsScreen({
             title="声音"
             desc="答题反馈提示音与音量"
             trailing={soundVolume === 0 ? "静音" : `${Math.round(soundVolume * 100)}%`}
-            onClick={() => setPage("volume")}
+            onClick={() => goPage("volume")}
           />
           <SettingsRow
             divider
@@ -809,7 +853,7 @@ export default function SettingsScreen({
             title="朗读（TTS）"
             desc="本地离线朗读或云端 AI 语音"
             trailing={isTtsReady(tts) ? "已启用" : "未启用"}
-            onClick={() => setPage("tts")}
+            onClick={() => goPage("tts")}
           />
         </section>
 
@@ -822,11 +866,11 @@ export default function SettingsScreen({
 
   if (page === "notifications") {
     return (
-      <div style={{ display: "grid", gap: 16 }}>
+      <div style={pageStyle}>
         <PageHeader
           title="通知与提醒"
           desc="连胜快断时智能提醒你，也可以自己添加提醒时间。"
-          onBack={() => setPage("main")}
+          onBack={() => goPage("main")}
         />
         <NotificationSettings />
       </div>
@@ -836,8 +880,8 @@ export default function SettingsScreen({
   if (page === "about") {
     const version = readAppVersion();
     return (
-      <div style={{ display: "grid", gap: 16 }}>
-        <PageHeader title="关于" onBack={() => setPage("main")} />
+      <div style={pageStyle}>
+        <PageHeader title="关于" onBack={() => goPage("main")} />
 
         <section
           style={{
@@ -932,12 +976,12 @@ export default function SettingsScreen({
 
   if (page === "appearance") {
     return (
-      <div style={{ display: "grid", gap: 16 }}>
+      <div style={pageStyle}>
         <PageHeader
           title="界面外观"
           desc="选择应用配色，修改立即生效；「跟随系统」会随设备深浅色设置自动切换。"
           backLabel="返回通用设置"
-          onBack={() => setPage("general")}
+          onBack={() => goPage("general")}
         />
         <section style={cardStyle}>
           <h2 style={sectionTitleStyle}>颜色模式</h2>
@@ -978,12 +1022,12 @@ export default function SettingsScreen({
   if (page === "volume") {
     const percent = Math.round(soundVolume * 100);
     return (
-      <div style={{ display: "grid", gap: 16 }}>
+      <div style={pageStyle}>
         <PageHeader
           title="声音"
           desc="控制答对、答错与完成训练时的提示音音量，修改立即生效。"
           backLabel="返回通用设置"
-          onBack={() => setPage("general")}
+          onBack={() => goPage("general")}
         />
         <section style={cardStyle}>
           <h2 style={sectionTitleStyle}>提示音音量</h2>
@@ -1042,12 +1086,12 @@ export default function SettingsScreen({
     const isLocal = preset.local === true;
     const localUsable = isAndroidTtsUsable(androidStatus);
     return (
-      <div style={{ display: "grid", gap: 16 }}>
+      <div style={pageStyle}>
         <PageHeader
           title="朗读（TTS）"
           desc="题目出现时自动朗读题面一次，答对后再朗读正确答案。"
           backLabel="返回通用设置"
-          onBack={() => setPage("general")}
+          onBack={() => goPage("general")}
         />
         <section style={cardStyle}>
           <p style={{ margin: "0 0 16px", fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.6 }}>
@@ -1295,7 +1339,7 @@ export default function SettingsScreen({
   const reminderMode = loadReminderConfig().mode;
 
   return (
-    <div style={{ display: "grid", gap: 16 }}>
+    <div style={pageStyle}>
       <section style={{ ...cardStyle, padding: 0, overflow: "hidden" }}>
         <SettingsRow
           icon={
@@ -1314,7 +1358,7 @@ export default function SettingsScreen({
           title="个人中心"
           desc="账户与云同步 · 个人资料与学习统计"
           trailing={nickname}
-          onClick={() => setPage("profile")}
+          onClick={() => goPage("profile")}
         />
         <SettingsRow
           divider
@@ -1335,7 +1379,7 @@ export default function SettingsScreen({
           }
           title="练习偏好设置"
           desc="练习模式 · 做题偏好"
-          onClick={() => setPage("practice")}
+          onClick={() => goPage("practice")}
         />
         <SettingsRow
           divider
@@ -1354,7 +1398,7 @@ export default function SettingsScreen({
           }
           title="通用设置"
           desc="界面外观 · 声音 · 朗读（TTS）"
-          onClick={() => setPage("general")}
+          onClick={() => goPage("general")}
         />
         <SettingsRow
           divider
@@ -1372,9 +1416,9 @@ export default function SettingsScreen({
             </RowIcon>
           }
           title="通知与提醒"
-          desc="智能连胜提醒 · 自选提醒时间"
+          desc="练习提醒 · 更新推送通知"
           trailing={REMINDER_MODE_LABELS[reminderMode]}
-          onClick={() => setPage("notifications")}
+          onClick={() => goPage("notifications")}
         />
       </section>
 
@@ -1401,7 +1445,11 @@ export default function SettingsScreen({
               </RowIcon>
             }
             title="检查更新"
-            desc="从 GitHub / Gitee 获取最新版本"
+            desc={
+              updateAvailable ? `发现新版本 v${updateAvailable}` : "从 GitHub / Gitee 获取最新版本"
+            }
+            trailing={updateAvailable ? "发现新版本" : undefined}
+            trailingAccent={Boolean(updateAvailable)}
             onClick={onOpenUpdate}
           />
         )}
@@ -1419,7 +1467,7 @@ export default function SettingsScreen({
           title="关于"
           desc="开发者与反馈 · 用户协议与隐私政策"
           trailing={version ? `v${version}` : undefined}
-          onClick={() => setPage("about")}
+          onClick={() => goPage("about")}
         />
       </section>
     </div>

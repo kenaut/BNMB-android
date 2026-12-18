@@ -1,10 +1,23 @@
 import { useEffect, useRef, useState } from "react";
 import { VERB_TYPE_LABELS } from "../domain/conjugate";
+import { TYPE_JUDGE_STEPS } from "../domain/guides";
 import type { VerbType } from "../domain/types";
 import { checkClassify, type ClassifyQuestion } from "../quiz/classification";
 import { playSound } from "../audio/sound";
 import { loadProgress } from "../storage/persistence";
 import RubyText from "./RubyText";
+
+/** 次要按钮（提示 / 看答案）样式 */
+const secondaryBtnStyle: React.CSSProperties = {
+  minHeight: 40,
+  padding: "8px 18px",
+  fontSize: 15,
+  border: "1px solid var(--border)",
+  borderRadius: 6,
+  cursor: "pointer",
+  backgroundColor: "var(--surface-subtle)",
+  color: "var(--text)",
+};
 
 interface ClassifyQuestionCardProps {
   question: ClassifyQuestion;
@@ -23,6 +36,8 @@ export default function ClassifyQuestionCard({
 }: ClassifyQuestionCardProps) {
   const [selected, setSelected] = useState<VerbType | null>(null);
   const [result, setResult] = useState<boolean | null>(null);
+  /** 提示面板：展示动词类型判别方式，使用提示不影响正确率 */
+  const [hintOpen, setHintOpen] = useState(false);
   const [prefs] = useState(() => loadProgress().preferences);
   const continueRef = useRef<HTMLButtonElement>(null);
 
@@ -34,6 +49,14 @@ export default function ClassifyQuestionCard({
     setSelected(type);
     setResult(ok);
     onAnswered?.(ok, VERB_TYPE_LABELS[type]);
+  };
+
+  /** 看答案：直接判定为答错（计入正确率与错题本），并高亮正确类型 */
+  const reveal = () => {
+    if (result !== null) return;
+    playSound("wrong", loadProgress().soundVolume);
+    setResult(false);
+    onAnswered?.(false, "看答案");
   };
 
   // 判分后聚焦「继续」，回车即可进入下一题
@@ -127,8 +150,38 @@ export default function ClassifyQuestionCard({
         })}
       </div>
 
+      <div
+        className={hintOpen && !judged ? "expandable expandable-open" : "expandable"}
+        aria-hidden={!(hintOpen && !judged)}
+      >
+        <div className="expandable-inner">
+          <div
+            style={{
+              padding: "10px 14px",
+              borderRadius: 6,
+              border: "1px solid var(--border)",
+              backgroundColor: "var(--surface-subtle)",
+              fontSize: 14,
+              lineHeight: 1.7,
+            }}
+          >
+            <div style={{ fontWeight: 600, marginBottom: 4 }}>
+              提示 · 先判断「する／来る」，再看词尾
+            </div>
+            <ol style={{ margin: 0, paddingLeft: 20 }}>
+              {TYPE_JUDGE_STEPS.map((step) => (
+                <li key={step}>{step}</li>
+              ))}
+            </ol>
+            <div style={{ marginTop: 4, fontSize: 12, color: "var(--text-tertiary)" }}>
+              使用提示不影响本局正确率。
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div style={{ marginTop: 16, display: "flex", gap: 8, flexWrap: "wrap" }}>
-        {judged && (
+        {judged ? (
           <button
             ref={continueRef}
             onClick={onContinue}
@@ -137,6 +190,19 @@ export default function ClassifyQuestionCard({
           >
             {continueLabel}
           </button>
+        ) : (
+          <>
+            <button
+              onClick={() => setHintOpen((open) => !open)}
+              aria-expanded={hintOpen}
+              style={secondaryBtnStyle}
+            >
+              {hintOpen ? "收起提示" : "提示"}
+            </button>
+            <button onClick={reveal} style={secondaryBtnStyle}>
+              看答案
+            </button>
+          </>
         )}
       </div>
 

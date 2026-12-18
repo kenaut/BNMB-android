@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { accountDisplayName } from "../account/mode";
 import { useAccount } from "../account/AccountProvider";
+import { loadKeepDataOnLogout, saveKeepDataOnLogout } from "../account/logoutPrefs";
 import { useAuth } from "../auth/AuthProvider";
 import { describeAuthError } from "../auth/errors";
 import type { LegalDocument } from "../legal/documents";
+import { clearLocalAccountData } from "../storage/localData";
 import { loadProgress } from "../storage/persistence";
 import { syncStatusLabel, type SyncStatus } from "../sync/status";
 import { useSync } from "../sync/SyncProvider";
@@ -29,7 +31,7 @@ function formatTime(ms: number): string {
 /**
  * 账号设置：统一展示当前账户类型（本地 / 云端），
  * 提供登录注册入口、切换本地模式、退出云端账号、同步状态与立即同步、协议入口。
- * 退出云端账号或切换本地模式都不会删除本地学习数据。
+ * 退出云端账号默认清除本机账号数据（可勾选保留）；切换本地模式不删除本机数据。
  */
 export default function AccountSettings() {
   const { type, user, identity, chooseLocal, chooseCloud, resetMode } = useAccount();
@@ -56,6 +58,8 @@ export default function AccountSettings() {
   const [legalOpen, setLegalOpen] = useState<LegalDocument["id"] | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  /** 退出登录时是否保留本机学习数据（默认不保留） */
+  const [keepData, setKeepData] = useState(() => loadKeepDataOnLogout());
 
   const [pwdOpen, setPwdOpen] = useState(false);
   const [currentPwd, setCurrentPwd] = useState("");
@@ -87,7 +91,9 @@ export default function AccountSettings() {
     setMessage(null);
     try {
       await logout();
-      // 清除模式选择：回到账户选择页；本地学习数据保留
+      // 默认清除本机账号数据；用户勾选「保留」时保留本机学习数据
+      if (!keepData) clearLocalAccountData();
+      // 清除模式选择：回到账户选择页
       resetMode();
     } catch (err) {
       setMessage({ ok: false, text: describeAuthError(err) });
@@ -103,6 +109,8 @@ export default function AccountSettings() {
     setMessage(null);
     try {
       await deleteAccount(delPwd);
+      // 账号已删除，本机数据一并清除
+      clearLocalAccountData();
       setDelOpen(false);
       setDelPwd("");
       resetMode();
@@ -415,6 +423,40 @@ export default function AccountSettings() {
                 </button>
               </div>
             </div>
+          )}
+
+          {isCloudLike && (
+            <label
+              style={{
+                display: "flex",
+                alignItems: "flex-start",
+                gap: 8,
+                marginTop: 16,
+                fontSize: 13,
+                color: "var(--text-secondary)",
+                lineHeight: 1.6,
+                cursor: "pointer",
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={keepData}
+                onChange={(e) => {
+                  setKeepData(e.target.checked);
+                  saveKeepDataOnLogout(e.target.checked);
+                }}
+                style={{
+                  marginTop: 3,
+                  width: 16,
+                  height: 16,
+                  accentColor: "var(--accent)",
+                  cursor: "pointer",
+                }}
+              />
+              <span>
+                退出登录时保留本机学习数据（默认不保留：退出后清除本机账号数据，避免下一位使用者看到你的进度）
+              </span>
+            </label>
           )}
 
           <p style={{ margin: "14px 0 0", fontSize: 12, color: "var(--text-tertiary)", lineHeight: 1.6 }}>

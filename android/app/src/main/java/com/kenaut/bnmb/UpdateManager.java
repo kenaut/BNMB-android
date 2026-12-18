@@ -39,7 +39,8 @@ import java.util.concurrent.Future;
 /**
  * 版本更新检查与安装。
  *
- * <p>同时请求 GitHub 与 Gitee 两个镜像源的 Release 接口，取版本较高的可用结果；
+ * <p>同时请求 GitHub 与 Gitee 两个镜像源的 Release 接口，按用户选择的镜像偏好取可用结果；
+ * 后台检查在发现新版本时自动把安装包缓存到应用私有目录并发送系统通知，
  * 下载完成后先校验包名、签名证书与 versionCode，再交给系统安装器，
  * 避免误装迁移包（debug 签名）或降级安装导致数据丢失。
  */
@@ -52,10 +53,27 @@ class UpdateManager {
         void onProgress(int percent, String status);
 
         void onDownloadResult(JSONObject result);
+
+        /** 后台检查到新版本（或已缓存完成），用于应用内弹窗与入口标记 */
+        void onUpdateAvailable(JSONObject result);
+
+        /** 安装已缓存安装包的结果 */
+        void onInstallResult(JSONObject result);
     }
 
     private static final String SOURCE_GITHUB = "github";
     private static final String SOURCE_GITEE = "gitee";
+
+    /** 更新偏好与缓存状态的持久化（由网页通过 setUpdatePrefs 写入） */
+    static final String PREFS = "bnmb_update_prefs";
+    static final String KEY_MIRROR = "mirror";
+    static final String KEY_NOTIFY = "notify";
+    static final String KEY_IGNORE = "ignoreVersion";
+    static final String KEY_STATE = "state";
+    static final String KEY_CACHE_META = "cacheMeta";
+
+    /** 后台检查的最小间隔：避免频繁请求 GitHub API 触发限流 */
+    private static final long BACKGROUND_INTERVAL_MS = 6L * 60 * 60 * 1000;
 
     /** GitHub 为主源，Gitee 为国内镜像源（仓库名与 GitHub 不同，勿写错） */
     private static final String GITHUB_API =
@@ -74,19 +92,104 @@ class UpdateManager {
     private final Listener listener;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService executor = Executors.newFixedThreadPool(3);
+    private final android.content.SharedPreferences prefs;
 
     UpdateManager(Context context, Listener listener) {
         this.context = context.getApplicationContext();
         this.listener = listener;
+        this.prefs = this.context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
     void shutdown() {
         executor.shutdownNow();
     }
 
-    /** 两个镜像源并行检查，全部返回后再统一决策 */
-    void check() {
+    // ---------------------------------------------------------------- 偏好与状态
+
+    /** 网页同步更新偏好：镜像 / 是否推送通知 / 「下次不要提示」的版本 */
+    void setPrefs(String json) {
+        if (json == null || json.isEmpty()) return;
+        try {
+            JSONObject obj = new JSONObject(json);
+            String mirror = obj.optString("mirror", "auto");
+            if (!SOURCE_GITHUB.equals(mirror) && !SOURCE_GITEE.equals(mirror)) {
+                mirror = "auto";
+            }
+            boolean notify = obj.optBoolean("notify", true);
+            String ignore = obj.optString("ignoreVersion", "");
+            prefs.edit()
+                    .putString(KEY_MIRROR, mirror)
+                    .putBoolean(KEY_NOTIFY, notify)
+                    .putString(KEY_IGNORE, ignore)
+                    .apply();
+            // 已忽略当前缓存版本时立即撤掉通知栏里的更新提示
+            JSONObject meta = readCacheMeta();
+            if (meta != null && ignore.equals(meta.optString("version", ""))) {
+                UpdateNotification.cancel(context);
+            }
+        } catch (Exception ignored) {
+            // 网页传入内容异常时保留原设置
+        }
+    }
+
+    /** 当前缓存的更新状态，供网页启动时直接渲染入口标记与弹窗 */
+    String getState() {
+        JSONObject cached = readCacheMeta();
+        JSONObject state = new JSONObject();
+        try {
+            String current = currentVersionName();
+            state.put("currentVersion", current);
+            state.put("available", false);
+            state.put("cached", false);
+            String raw = prefs.getString(KEY_STATE, "");
+            if (raw != null && !raw.isEmpty()) {
+                JSONObject last = new JSONObject(raw);
+                String latest = last.optString("latestVersion", "");
+                boolean newer = !latest.isEmpty() && compareVersion(latest, current) > 0;
+                if (!newer && cached != null) {
+                    // 已安装到最新版本后清理旧的缓存包，避免占用空间
+                    clearCache();
+                    cached = null;
+                }
+                boolean hasCache = cached != null
+                        && latest.equals(cached.optString("version", ""))
+                        && new File(cached.optString("path", "")).isFile();
+                state.put("available", newer);
+                state.put("cached", newer && hasCache);
+                state.put("latestVersion", latest);
+                state.put("changelog", last.optString("changelog", ""));
+                state.put("apkName", last.optString("apkName", ""));
+                state.put("size", last.optLong("size", 0));
+                state.put("source", last.optString("source", ""));
+            }
+        } catch (Exception ignored) {
+            // 返回可用的空状态
+        }
+        return state.toString();
+    }
+
+    private boolean notifyEnabled() {
+        return prefs.getBoolean(KEY_NOTIFY, true);
+    }
+
+    private String preferredMirror() {
+        String mirror = prefs.getString(KEY_MIRROR, "auto");
+        return mirror == null ? "auto" : mirror;
+    }
+
+    // ---------------------------------------------------------------- 检查更新
+
+    /** 两个镜像源并行检查；background 为 true 时自动缓存安装包并发送通知 */
+    void check(String mirror, boolean background) {
+        final String requested = mirror == null || mirror.isEmpty() ? preferredMirror() : mirror;
         executor.execute(() -> {
+            if (background) {
+                long last = prefs.getLong("lastBackgroundCheck", 0);
+                if (System.currentTimeMillis() - last < BACKGROUND_INTERVAL_MS) {
+                    return;
+                }
+                prefs.edit().putLong("lastBackgroundCheck", System.currentTimeMillis()).apply();
+            }
             ExecutorService pool = Executors.newFixedThreadPool(2);
             SourceResult github;
             SourceResult gitee;
@@ -98,9 +201,102 @@ class UpdateManager {
             } finally {
                 pool.shutdown();
             }
-            postCheckResult(github, gitee);
+            JSONObject result;
+            try {
+                result = buildCheckResult(github, gitee, requested);
+            } catch (Exception e) {
+                result = new JSONObject();
+                try {
+                    result.put("ok", false);
+                    result.put("currentVersion", currentVersionName());
+                    result.put("error", "检查更新失败：" + describe(e));
+                } catch (Exception ignored) {
+                    // JSONObject 写入字符串不会失败，此处仅防御
+                }
+            }
+            if (background) {
+                handleBackgroundResult(result);
+            } else {
+                applyCacheFlag(result);
+                postCheckResult(result);
+            }
         });
     }
+
+    /** 后台模式：有新版本且未被忽略时自动下载缓存，然后通知网页与系统通知栏 */
+    private void handleBackgroundResult(JSONObject result) {
+        try {
+            if (!result.optBoolean("ok") || !result.optBoolean("hasUpdate")) {
+                return;
+            }
+            String latest = result.optString("latestVersion", "");
+            if (latest.isEmpty()) return;
+            if (latest.equals(prefs.getString(KEY_IGNORE, ""))) {
+                return;
+            }
+            JSONObject meta = readCacheMeta();
+            boolean cached = meta != null
+                    && latest.equals(meta.optString("version", ""))
+                    && new File(meta.optString("path", "")).isFile();
+            if (!cached) {
+                try {
+                    File apk = downloadApk(
+                            result.optString("apkUrl", ""),
+                            result.optString("apkName", ""));
+                    verifyPackage(apk);
+                    saveCacheMeta(latest, result.optString("apkName", ""), apk);
+                    cached = true;
+                } catch (Exception ignored) {
+                    // 缓存失败不影响本次检查结果，用户仍可在更新页手动下载
+                }
+            }
+            result.put("cached", cached);
+            persistState(result);
+            // 缓存成功才发系统通知；即使缓存失败也回调网页，让更新页与入口标记可用
+            if (cached && notifyEnabled()) {
+                UpdateNotification.post(
+                        context,
+                        latest,
+                        result.optString("changelog", ""));
+            }
+            postUpdateAvailable(result);
+            postCheckResult(result);
+        } catch (Exception ignored) {
+            // 后台流程异常时静默结束，不打扰用户
+        }
+    }
+
+    /** 手动检查：把「安装包是否已缓存」补进结果，供更新页直接安装 */
+    private void applyCacheFlag(JSONObject result) {
+        try {
+            String latest = result.optString("latestVersion", "");
+            JSONObject meta = readCacheMeta();
+            boolean cached = meta != null
+                    && latest.equals(meta.optString("version", ""))
+                    && new File(meta.optString("path", "")).isFile();
+            result.put("cached", cached);
+            if (result.optBoolean("hasUpdate")) {
+                persistState(result);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** 最近一次检查结果持久化，应用重启后仍可展示「发现新版本」 */
+    private void persistState(JSONObject result) {
+        try {
+            JSONObject state = new JSONObject();
+            state.put("latestVersion", result.optString("latestVersion", ""));
+            state.put("changelog", result.optString("changelog", ""));
+            state.put("apkName", result.optString("apkName", ""));
+            state.put("size", result.optLong("apkSize", 0));
+            state.put("source", result.optString("source", ""));
+            prefs.edit().putString(KEY_STATE, state.toString()).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    // ---------------------------------------------------------------- 下载安装
 
     /** 下载并安装；sha256 为空时跳过摘要校验，签名校验始终执行 */
     void download(String url, String apkName, String sha256) {
@@ -120,6 +316,14 @@ class UpdateManager {
                 }
 
                 verifyPackage(apk);
+                // 手动下载的包同样保留在缓存目录，下次点击可直接安装
+                try {
+                    String version = latestCachedVersion();
+                    if (!version.isEmpty()) {
+                        saveCacheMeta(version, apkName, apk);
+                    }
+                } catch (Exception ignored) {
+                }
                 String hint = install(apk);
                 result.put("ok", hint == null);
                 result.put("message", hint == null ? "已启动安装程序，请在系统弹窗中确认" : hint);
@@ -137,7 +341,98 @@ class UpdateManager {
         });
     }
 
-    // ---------------------------------------------------------------- 检查更新
+    /** 直接安装后台已缓存的安装包，不再重新下载 */
+    void installCached() {
+        executor.execute(() -> {
+            JSONObject result = new JSONObject();
+            try {
+                JSONObject meta = readCacheMeta();
+                if (meta == null) {
+                    throw new IOException("没有已缓存的安装包，请重新检查更新");
+                }
+                File apk = new File(meta.optString("path", ""));
+                if (!apk.isFile()) {
+                    clearCache();
+                    throw new IOException("缓存的安装包已失效，请重新检查更新");
+                }
+                verifyPackage(apk);
+                String hint = install(apk);
+                result.put("ok", hint == null);
+                result.put("message",
+                        hint == null ? "已启动安装程序，请在系统弹窗中确认" : hint);
+            } catch (Exception e) {
+                try {
+                    result.put("ok", false);
+                    result.put("message",
+                            e.getMessage() == null ? "安装失败，请稍后重试" : e.getMessage());
+                } catch (Exception ignored) {
+                    // 仅满足 JSONObject 的受检异常声明
+                }
+            }
+            mainHandler.post(() -> listener.onInstallResult(result));
+        });
+    }
+
+    /** 缓存目录中记录的版本号（供手动下载后补写缓存元信息） */
+    private String latestCachedVersion() {
+        try {
+            String raw = prefs.getString(KEY_STATE, "");
+            if (raw == null || raw.isEmpty()) return "";
+            return new JSONObject(raw).optString("latestVersion", "");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** 缓存元信息：版本号、文件名、大小与绝对路径 */
+    private JSONObject readCacheMeta() {
+        try {
+            String raw = prefs.getString(KEY_CACHE_META, "");
+            if (raw == null || raw.isEmpty()) return null;
+            return new JSONObject(raw);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void saveCacheMeta(String version, String apkName, File apk) {
+        try {
+            JSONObject meta = new JSONObject();
+            meta.put("version", version);
+            meta.put("apkName", apkName == null ? "" : apkName);
+            meta.put("size", apk.length());
+            meta.put("path", apk.getAbsolutePath());
+            prefs.edit().putString(KEY_CACHE_META, meta.toString()).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** 清除缓存文件与元信息（安装包损坏或版本落后时调用） */
+    private void clearCache() {
+        try {
+            JSONObject meta = readCacheMeta();
+            if (meta != null) {
+                File apk = new File(meta.optString("path", ""));
+                if (apk.isFile()) apk.delete();
+            }
+            File dir = cacheDir();
+            File[] files = dir.listFiles();
+            if (files != null) {
+                for (File file : files) file.delete();
+            }
+        } catch (Exception ignored) {
+        }
+        prefs.edit().remove(KEY_CACHE_META).apply();
+    }
+
+    private File cacheDir() {
+        File dir = new File(context.getFilesDir(), "updates");
+        if (!dir.exists() && !dir.mkdirs()) {
+            // 目录创建失败时退回缓存目录，仍可完成本次下载
+            return new File(context.getCacheDir(), "updates");
+        }
+        return dir;
+    }
 
     private SourceResult fetch(String source, String api) {
         SourceResult result = new SourceResult(source);
@@ -179,33 +474,25 @@ class UpdateManager {
         return result;
     }
 
-    private void postCheckResult(SourceResult github, SourceResult gitee) {
-        JSONObject out;
-        try {
-            out = buildCheckResult(github, gitee);
-        } catch (Exception e) {
-            out = new JSONObject();
-            try {
-                out.put("ok", false);
-                out.put("currentVersion", currentVersionName());
-                out.put("error", "检查更新失败：" + describe(e));
-            } catch (Exception ignored) {
-                // JSONObject 写入字符串不会失败，此处仅防御
-            }
-        }
-        JSONObject result = out;
+    private void postCheckResult(JSONObject result) {
         // 回调统一切回主线程，evaluateJavascript 只能在 UI 线程调用
         mainHandler.post(() -> listener.onCheckResult(result));
     }
 
-    private JSONObject buildCheckResult(SourceResult github, SourceResult gitee) throws Exception {
+    private void postUpdateAvailable(JSONObject result) {
+        mainHandler.post(() -> listener.onUpdateAvailable(result));
+    }
+
+    private JSONObject buildCheckResult(SourceResult github, SourceResult gitee, String mirror)
+            throws Exception {
         JSONObject out = new JSONObject();
         String current = currentVersionName();
         out.put("currentVersion", current);
         out.put("currentVersionCode", currentVersionCode());
         out.put("sources", toSourcesJson(github, gitee));
+        out.put("mirror", mirror == null ? "auto" : mirror);
 
-        SourceResult best = pickBest(github, gitee);
+        SourceResult best = pickBest(github, gitee, mirror);
         if (best == null) {
             out.put("ok", false);
             out.put("error", "两个镜像源均无法访问，请检查网络后重试");
@@ -224,10 +511,21 @@ class UpdateManager {
         return out;
     }
 
-    /** 取版本号更高的可用源；版本相同时优先 GitHub */
-    private SourceResult pickBest(SourceResult github, SourceResult gitee) {
+    /**
+     * 按镜像偏好挑选结果：
+     * auto 取版本更高的可用源（相同优先 GitHub）；指定源优先，失败时回落到另一个源。
+     */
+    private SourceResult pickBest(SourceResult github, SourceResult gitee, String mirror) {
         boolean gh = github != null && github.ok;
         boolean ge = gitee != null && gitee.ok;
+        if (SOURCE_GITHUB.equals(mirror)) {
+            if (gh) return github;
+            return ge ? gitee : null;
+        }
+        if (SOURCE_GITEE.equals(mirror)) {
+            if (ge) return gitee;
+            return gh ? github : null;
+        }
         if (gh && ge) {
             int cmp = compareVersion(normalizeVersion(gitee.version), normalizeVersion(github.version));
             return cmp > 0 ? gitee : github;
@@ -262,11 +560,11 @@ class UpdateManager {
         if (url == null || url.isEmpty()) {
             throw new IOException("下载地址为空");
         }
-        File dir = new File(context.getCacheDir(), "updates");
+        File dir = cacheDir();
         if (!dir.exists() && !dir.mkdirs()) {
             throw new IOException("无法创建缓存目录");
         }
-        // 清理上一次的残留文件
+        // 清理上一次的残留文件（仅保留本次目标文件）
         File[] stale = dir.listFiles();
         if (stale != null) {
             for (File file : stale) {
@@ -316,7 +614,13 @@ class UpdateManager {
         }
     }
 
-    /** 校验包名、签名与版本号：签名不同或版本更低都会导致安装失败或数据丢失 */
+    /**
+     * 校验包名、签名与版本号：签名不同或版本更低都会导致安装失败或数据丢失。
+     *
+     * <p>Beta 测试包（包名以 .beta 结尾）需要验证「更新到正式包」的完整流程：
+     * 正式包与 Beta 包名不同、版本号体系也不同，因此在 Beta 构建中跳过包名与版本检查，
+     * 但签名校验始终执行，确保不会安装被篡改的安装包。正式版不受该分支影响。
+     */
     private void verifyPackage(File apk) throws Exception {
         PackageManager pm = context.getPackageManager();
         int flags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
@@ -327,7 +631,8 @@ class UpdateManager {
             apk.delete();
             throw new IOException("安装包已损坏，请重试");
         }
-        if (!context.getPackageName().equals(archive.packageName)) {
+        boolean betaBuild = context.getPackageName().endsWith(".beta");
+        if (!betaBuild && !context.getPackageName().equals(archive.packageName)) {
             apk.delete();
             throw new IOException("安装包与当前应用不匹配");
         }
@@ -339,7 +644,7 @@ class UpdateManager {
         long installedCode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
                 ? installed.getLongVersionCode()
                 : installed.versionCode;
-        if (archiveCode <= installedCode) {
+        if (!betaBuild && archiveCode <= installedCode) {
             apk.delete();
             throw new IOException("该安装包版本不高于当前版本，已取消");
         }

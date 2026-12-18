@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 深色模式背景：与网页端深色主题背景保持一致 -->
+    <color name="app_background">#0d1117</color>
+    <color name="icon_background">#191c1f</color>
+</resources>

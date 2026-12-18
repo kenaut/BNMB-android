@@ -51,6 +51,11 @@ export interface SyncContextValue {
   status: SyncStatus;
   lastSyncedAt: number;
   error: string | null;
+  /**
+   * 本次登录后是否已完成首次同步。
+   * 登录后先展示同步加载页，同步完成再进入主界面，避免展示到云端数据之前的旧状态。
+   */
+  initialSyncDone: boolean;
   /** 检测到数据冲突时为非空；在选择处理方式前不会上传或覆盖任何数据 */
   conflict: SyncConflictInfo | null;
   /** 手动触发一次同步（登录后自动调用，一般无需手动） */
@@ -83,6 +88,9 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<SyncConflictInfo | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState(() => loadSyncMeta().lastSyncedAt);
+  const [initialSyncDone, setInitialSyncDone] = useState(false);
+  /** 已完成首次同步的账号 id：同一账号（如网络恢复后再次同步）不会重新触发加载页 */
+  const syncedUidRef = useRef<string | null>(null);
 
   const uidRef = useRef<string | null>(uid);
   const usernameRef = useRef<string | null>(cloudUser?.username ?? null);
@@ -216,6 +224,8 @@ export function SyncProvider({ children }: { children: ReactNode }) {
 
       if (!mountedRef.current) return;
       retryRef.current = 0;
+      syncedUidRef.current = currentUid;
+      setInitialSyncDone(true);
       setLastSyncedAt(Date.now());
       setStatus("synced");
     } catch {
@@ -257,12 +267,16 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       return;
     }
     if (type === "local" || !uid) {
+      // 会话结束（退出登录 / 本地模式）：下次登录重新等待首次同步
+      syncedUidRef.current = null;
+      setInitialSyncDone(false);
       setStatus("idle");
       setError(null);
       clearConflict();
       return;
     }
     retryRef.current = 0;
+    setInitialSyncDone(syncedUidRef.current === uid);
     clearConflict();
     void runSync();
   }, [type, uid, runSync, clearConflict]);
@@ -329,6 +343,8 @@ export function SyncProvider({ children }: { children: ReactNode }) {
           applySyncedSnapshot(remote.snapshot, currentUid, usernameRef.current);
           clearConflict();
           if (!mountedRef.current) return;
+          syncedUidRef.current = currentUid;
+          setInitialSyncDone(true);
           setLastSyncedAt(Date.now());
           setStatus("synced");
           return;
@@ -366,6 +382,8 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         applySyncedSnapshot(replaced.snapshot, currentUid, usernameRef.current);
         clearConflict();
         if (!mountedRef.current) return;
+        syncedUidRef.current = currentUid;
+        setInitialSyncDone(true);
         setLastSyncedAt(Date.now());
         setStatus("synced");
       } catch {
@@ -384,8 +402,16 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ status, lastSyncedAt, error, conflict, syncNow, resolveConflict }),
-    [status, lastSyncedAt, error, conflict, syncNow, resolveConflict],
+    () => ({
+      status,
+      lastSyncedAt,
+      error,
+      initialSyncDone,
+      conflict,
+      syncNow,
+      resolveConflict,
+    }),
+    [status, lastSyncedAt, error, initialSyncDone, conflict, syncNow, resolveConflict],
   );
 
   return <SyncContext.Provider value={value}>{children}</SyncContext.Provider>;
