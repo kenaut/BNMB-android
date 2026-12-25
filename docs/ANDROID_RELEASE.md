@@ -7,8 +7,8 @@
 | 项目 | 值 |
 | --- | --- |
 | applicationId | `com.kenaut.bnmb`（不可更改，否则会被视为新应用） |
-| versionCode | 15 |
-| versionName | 1.0.1 |
+| versionCode | 16 |
+| versionName | 1.1.0 |
 | 签名别名 | `bnmb` |
 | 证书 SHA-256 | `f74f26481a5d7756345b12b0658542a3d817a0fec843a850b6aff343140d03b3` |
 | 数据存储 | WebView `localStorage`，key 为 `bnmb-progress`，位于应用私有目录 |
@@ -98,14 +98,14 @@ GRADLE_USER_HOME=/home/web/repos/BNMB-android/.gradle-home \
 ./gradlew assembleRelease
 ```
 
-当前正式版（v1.0.1）构建参数，改动构建配置前请对照：
+当前正式版（v1.1.0）构建参数，改动构建配置前请对照：
 
 | 项 | 值 |
 | --- | --- |
 | applicationId | `com.kenaut.bnmb` |
-| versionCode | 15 |
-| versionName | 1.0.1 |
-| 产物名 | `BNMB_android-v1.0.1.apk` |
+| versionCode | 16 |
+| versionName | 1.1.0 |
+| 产物名 | `BNMB_android-v1.1.0.apk` |
 | 签名证书 SHA-256 | `f74f26481a5d7756345b12b0658542a3d817a0fec843a850b6aff343140d03b3` |
 
 Beta 测试包由独立的 `beta` buildType 生成（包名加 `.beta` 后缀、应用名加 Beta 后缀、版本号独立于正式版），不影响上述正式版参数。构建配置快照备份在 `release/build-snapshot/`（`build.gradle.kts.bak`、`AndroidManifest.xml.bak`，不入库）。

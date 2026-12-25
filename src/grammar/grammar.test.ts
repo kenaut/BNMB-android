@@ -30,6 +30,15 @@ describe("normalizeGrammarAnswer", () => {
     expect(normalizeGrammarAnswer(" 書きます ")).toBe("書きます");
     expect(normalizeGrammarAnswer("ＡＢＣ　１２")).toBe("ABC12");
   });
+
+  it("统一假名宽度、浊点表示与句读符号", () => {
+    expect(normalizeGrammarAnswer("ｶｷﾏｽ")).toBe("かきます");
+    expect(normalizeGrammarAnswer("か\u3099きます")).toBe("がきます");
+    expect(normalizeGrammarAnswer("毎日、日本語を勉強します。")).toBe("毎日日本語を勉強します");
+    expect(normalizeGrammarAnswer("まいにちにほんごをべんきょうします.")).toBe(
+      "まいにちにほんごをべんきょうします",
+    );
+  });
 });
 
 describe("checkGrammarAnswer", () => {
@@ -37,6 +46,23 @@ describe("checkGrammarAnswer", () => {
     expect(checkGrammarAnswer("書きます", question())).toBe(true);
     expect(checkGrammarAnswer("かきます", question())).toBe(true);
     expect(checkGrammarAnswer(" かきます", question())).toBe(true);
+  });
+
+  it("片假名与平假名、句末标点有无都算正确", () => {
+    expect(checkGrammarAnswer("ｶｷﾏｽ", question())).toBe(true);
+    const loan = question({ answer: "コーヒー", alternatives: ["こーひー"] });
+    expect(checkGrammarAnswer("コーヒー", loan)).toBe(true);
+    expect(checkGrammarAnswer("こーひー", loan)).toBe(true);
+
+    const sentence = question({
+      kind: "sentence_rewrite",
+      answer: "毎日日本語を勉強します。",
+      alternatives: ["まいにちにほんごをべんきょうします。"],
+    });
+    expect(checkGrammarAnswer("毎日日本語を勉強します", sentence)).toBe(true);
+    expect(checkGrammarAnswer("まいにちにほんごをべんきょうします", sentence)).toBe(true);
+    expect(checkGrammarAnswer("まいにちにほんごをべんきょうします.", sentence)).toBe(true);
+    expect(checkGrammarAnswer("毎日日本語勉強します", sentence)).toBe(false);
   });
 
   it("错误答案与空答案判错", () => {

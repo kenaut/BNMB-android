@@ -47,7 +47,7 @@ describe("设备贡献值", () => {
     const storage = fakeStorage();
     expect(loadDeviceStats(storage)).toBeNull();
     const progress = { ...createDefaultProgress(), totalQuestions: 5, correctAnswers: 4 };
-    const stats = initDeviceStatsFromProgress(progress, storage);
+    const stats = initDeviceStatsFromProgress(progress, undefined, undefined, storage);
     expect(stats.totalQuestions).toBe(5);
     expect(loadDeviceStats(storage)).toEqual(stats);
   });

@@ -40,6 +40,7 @@ describe("sanitizeGrammarCache", () => {
               choices: ["起きます", "起きる"],
               answer: "起きます",
               alternatives: [],
+              translation: "每天早上七点（　）。",
               explanation: "解析",
               audioText: "",
               sortOrder: 1,
@@ -58,6 +59,7 @@ describe("sanitizeGrammarCache", () => {
     expect(Object.keys(cache.details)).toEqual(["n5-1"]);
     expect(cache.details["n5-1"].questions).toHaveLength(1);
     expect(cache.details["n5-1"].questions[0].choices).toEqual(["起きます", "起きる"]);
+    expect(cache.details["n5-1"].questions[0].translation).toBe("每天早上七点（　）。");
   });
 
   it("非对象输入返回空缓存", () => {

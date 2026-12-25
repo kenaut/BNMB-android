@@ -137,6 +137,8 @@ export interface Preferences {
   showVerbType: boolean;
   /** 是否显示特殊变化标签（如 行く 的促音便例外） */
   showSpecialTag: boolean;
+  /** 语法活用题是否显示句子中文意思 */
+  showGrammarTranslation: boolean;
 }
 
 export const DEFAULT_PREFERENCES: Preferences = {
@@ -144,6 +146,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   showFormLabel: true,
   showVerbType: true,
   showSpecialTag: true,
+  showGrammarTranslation: true,
 };
 
 /**
@@ -323,6 +326,10 @@ export function sanitizeProgress(raw: unknown): UserProgress | null {
         typeof prefsRaw.showSpecialTag === "boolean"
           ? prefsRaw.showSpecialTag
           : DEFAULT_PREFERENCES.showSpecialTag,
+      showGrammarTranslation:
+        typeof prefsRaw.showGrammarTranslation === "boolean"
+          ? prefsRaw.showGrammarTranslation
+          : DEFAULT_PREFERENCES.showGrammarTranslation,
     },
     totalQuestions: num(raw.totalQuestions),
     correctAnswers: num(raw.correctAnswers),

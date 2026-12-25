@@ -3,13 +3,15 @@ import { playSound } from "../audio/sound";
 import { VERB_TYPE_LABELS } from "../domain/conjugate";
 import type { VerbLevel } from "../domain/types";
 import { filterVerbsByLevels, VERB_LEVELS, verbs } from "../data/verbs";
+import { useEconomy } from "../economy/EconomyProvider";
+import { coinsForSession } from "../economy/rules";
 import {
   createClassifyQuestion,
   createClassifyQuestions,
   type ClassifyQuestion,
 } from "../quiz/classification";
 import { recordCheckin } from "../storage/checkins";
-import { recordExtraXp } from "../storage/deviceStats";
+import { recordExtraXp, recordModeContribution } from "../storage/deviceStats";
 import {
   applyClassifySession,
   applyClassifyToProgress,
@@ -25,6 +27,7 @@ import { formatClock } from "../training/format";
 import type { PracticeActivity } from "../training/Training";
 import ClassifyHome from "./ClassifyHome";
 import ClassifyQuestionCard from "./ClassifyQuestionCard";
+import ConfirmDialog from "./ConfirmDialog";
 import RubyText from "./RubyText";
 
 /** 分类训练默认每回合题数 */
@@ -61,8 +64,11 @@ export default function ClassifyTraining({
   active = true,
   onImmersiveChange,
 }: ClassifyTrainingProps) {
+  const economy = useEconomy();
   const [round, setRound] = useState<RoundState | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  /** 退出练习二次确认弹窗（必须在所有条件返回之前声明） */
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const committedRef = useRef<number | null>(null);
   /** 「再来一局」沿用上次的等级范围 */
   const lastLevelsRef = useRef<VerbLevel[]>([...VERB_LEVELS]);
@@ -91,9 +97,16 @@ export default function ClassifyTraining({
     saveProgress(applyClassifyToProgress(progress, summary));
     // XP 只累加到设备贡献值，使分类训练的 50% XP 也能随同步计入排行榜
     recordExtraXp(xpForClassifySession(summary));
+    recordModeContribution("classify", summary);
     recordCheckin(toLocalDate(endedAt));
+    economy.queueReward({
+      eventId: `${round.startedAt}|${summary.total}|${summary.correct}|classify`,
+      mode: "classify",
+      total: summary.total,
+      correct: summary.correct,
+    });
     playSound("complete", progress.soundVolume);
-  }, [round]);
+  }, [round, economy]);
 
   // 计时器：仅在答题阶段且页面可见时刷新
   useEffect(() => {
@@ -246,7 +259,7 @@ export default function ClassifyTraining({
           {!round.scored && <span style={{ color: "var(--text-secondary)" }}>不计分</span>}
         </div>
         <button
-          onClick={exit}
+          onClick={() => setConfirmOpen(true)}
           style={{
             border: "none",
             background: "none",
@@ -277,6 +290,17 @@ export default function ClassifyTraining({
         onAnswered={answer}
         onContinue={next}
         continueLabel={isLast && round.feedback ? "查看结果" : "下一题"}
+      />
+
+      <ConfirmDialog
+        open={confirmOpen}
+        title="退出本局练习？"
+        message="退出后本局进度不会保存，已答题目也不会计入统计。确定要退出吗？"
+        onConfirm={() => {
+          setConfirmOpen(false);
+          exit();
+        }}
+        onCancel={() => setConfirmOpen(false)}
       />
     </div>
   );
@@ -340,6 +364,12 @@ function ClassifyResult({
         <ResultStat label="正确率" value={`${percent}%`} />
         <ResultStat label="答对" value={`${round.correct}/${total}`} />
         {round.scored && <ResultStat label="获得 XP" value={`+${xp}`} />}
+        {round.scored && (
+          <ResultStat
+            label="获得にま币"
+            value={`+${coinsForSession("classify", total, round.correct)}`}
+          />
+        )}
       </div>
       {round.scored && (
         <p style={{ fontSize: 13, color: "var(--text-tertiary)", marginTop: -8 }}>

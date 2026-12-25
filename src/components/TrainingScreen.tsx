@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { getAccuracy, getCurrentNumber, type SessionState } from "../training/session";
 import { formatClock } from "../training/format";
+import ConfirmDialog from "./ConfirmDialog";
 import QuestionCard from "./QuestionCard";
 import type { Question } from "../quiz/quiz";
 
@@ -21,6 +23,7 @@ export default function TrainingScreen({
   onContinue,
   onQuit,
 }: TrainingScreenProps) {
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const current = getCurrentNumber(state);
   // 继续按钮只在判分后出现；最后一题判分后按钮变为「查看结果」
   const isLast = state.feedback && state.answered === state.total;
@@ -46,7 +49,7 @@ export default function TrainingScreen({
           <span style={{ color: "var(--success)" }}>✓ {state.correct} 题正确</span>
         </div>
         <button
-          onClick={onQuit}
+          onClick={() => setConfirmOpen(true)}
           style={{
             border: "none",
             background: "none",
@@ -82,6 +85,17 @@ export default function TrainingScreen({
       <p style={{ color: "var(--text-tertiary)", fontSize: 13, textAlign: "center", marginTop: 10 }}>
         正确率 {Math.round(getAccuracy(state) * 100)}%
       </p>
+
+      <ConfirmDialog
+        open={confirmOpen}
+        title="退出本局训练？"
+        message="退出后本局进度不会保存，已答题目也不会计入统计。确定要退出吗？"
+        onConfirm={() => {
+          setConfirmOpen(false);
+          onQuit();
+        }}
+        onCancel={() => setConfirmOpen(false)}
+      />
     </div>
   );
 }

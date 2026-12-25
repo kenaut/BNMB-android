@@ -88,6 +88,7 @@ function sanitizeQuestion(raw: unknown): GrammarQuestion | null {
     choices: toArray<string>(item.choices).filter((v) => typeof v === "string"),
     answer: item.answer,
     alternatives: toArray<string>(item.alternatives).filter((v) => typeof v === "string"),
+    ...(typeof item.translation === "string" ? { translation: item.translation } : {}),
     explanation: typeof item.explanation === "string" ? item.explanation : "",
     audioText: typeof item.audioText === "string" ? item.audioText : "",
     // 振假名数据（旧缓存没有这些字段，保留可选）

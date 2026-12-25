@@ -15,6 +15,13 @@ const MAX_KEYS = 2000;
 /** 每日 XP 最多保留最近 60 天（月榜只需当月，留出跨月余量） */
 const MAX_DAILY_DAYS = 60;
 
+export interface ModeTotals {
+  totalQuestions: number;
+  correctAnswers: number;
+  totalSessions: number;
+  totalElapsedMs: number;
+}
+
 export interface DeviceStats {
   totalQuestions: number;
   correctAnswers: number;
@@ -29,6 +36,14 @@ export interface DeviceStats {
   xpDaily: Record<string, number>;
   forms: Record<string, Counter>;
   verbs: Record<string, Counter>;
+  /** 本设备形辩分类训练的累计贡献 */
+  classify: ModeTotals;
+  /** 本设备语法活用的累计贡献 */
+  grammar: ModeTotals;
+}
+
+export function emptyModeTotals(): ModeTotals {
+  return { totalQuestions: 0, correctAnswers: 0, totalSessions: 0, totalElapsedMs: 0 };
 }
 
 export function emptyDeviceStats(): DeviceStats {
@@ -41,6 +56,19 @@ export function emptyDeviceStats(): DeviceStats {
     xpDaily: {},
     forms: {},
     verbs: {},
+    classify: emptyModeTotals(),
+    grammar: emptyModeTotals(),
+  };
+}
+
+function parseModeTotals(raw: unknown): ModeTotals {
+  if (!raw || typeof raw !== "object") return emptyModeTotals();
+  const o = raw as Record<string, unknown>;
+  return {
+    totalQuestions: nonNegativeInt(o.totalQuestions),
+    correctAnswers: nonNegativeInt(o.correctAnswers),
+    totalSessions: nonNegativeInt(o.totalSessions),
+    totalElapsedMs: nonNegativeInt(o.totalElapsedMs),
   };
 }
 
@@ -118,6 +146,8 @@ export function loadDeviceStats(storage: StorageLike | null = getSafeStorage()):
       xpDaily: parseXpDaily(o.xpDaily),
       forms: parseCounters(o.forms),
       verbs: parseCounters(o.verbs),
+      classify: parseModeTotals(o.classify),
+      grammar: parseModeTotals(o.grammar),
     };
   } catch {
     return null;
@@ -140,6 +170,8 @@ export function saveDeviceStats(
 export function deviceStatsFromProgress(
   progress: UserProgress,
   xpDaily: Record<string, number> = {},
+  classify: ModeTotals = emptyModeTotals(),
+  grammar: ModeTotals = emptyModeTotals(),
 ): DeviceStats {
   return {
     totalQuestions: progress.totalQuestions,
@@ -150,15 +182,19 @@ export function deviceStatsFromProgress(
     xpDaily: { ...xpDaily },
     forms: Object.fromEntries(Object.entries(progress.forms).map(([k, v]) => [k, { ...v }])),
     verbs: Object.fromEntries(Object.entries(progress.verbs).map(([k, v]) => [k, { ...v }])),
+    classify: { ...classify },
+    grammar: { ...grammar },
   };
 }
 
 /** 首次启用同步时，把本机已有进度视为本设备的贡献值 */
 export function initDeviceStatsFromProgress(
   progress: UserProgress,
+  classify: ModeTotals = emptyModeTotals(),
+  grammar: ModeTotals = emptyModeTotals(),
   storage: StorageLike | null = getSafeStorage(),
 ): DeviceStats {
-  const stats = deviceStatsFromProgress(progress);
+  const stats = deviceStatsFromProgress(progress, {}, classify, grammar);
   saveDeviceStats(stats, storage);
   return stats;
 }
@@ -194,6 +230,18 @@ export function addDeviceStats(a: DeviceStats, b: DeviceStats): DeviceStats {
     xpDaily: trimXpDaily(xpDaily),
     forms,
     verbs,
+    classify: {
+      totalQuestions: a.classify.totalQuestions + b.classify.totalQuestions,
+      correctAnswers: a.classify.correctAnswers + b.classify.correctAnswers,
+      totalSessions: a.classify.totalSessions + b.classify.totalSessions,
+      totalElapsedMs: a.classify.totalElapsedMs + b.classify.totalElapsedMs,
+    },
+    grammar: {
+      totalQuestions: a.grammar.totalQuestions + b.grammar.totalQuestions,
+      correctAnswers: a.grammar.correctAnswers + b.grammar.correctAnswers,
+      totalSessions: a.grammar.totalSessions + b.grammar.totalSessions,
+      totalElapsedMs: a.grammar.totalElapsedMs + b.grammar.totalElapsedMs,
+    },
   };
 }
 
@@ -250,6 +298,30 @@ export function recordDeviceContribution(
       xpDaily: addDailyXp(stats.xpDaily, toLocalDate(result.endedAt), gained),
       forms,
       verbs,
+      classify: stats.classify,
+      grammar: stats.grammar,
+    },
+    storage,
+  );
+}
+
+/** 追加一笔形辩 / 语法活用的本设备累计贡献（与 XP 贡献分开记录） */
+export function recordModeContribution(
+  mode: "classify" | "grammar",
+  summary: { total: number; correct: number; durationMs: number },
+  storage: StorageLike | null = getSafeStorage(),
+): void {
+  const stats = loadDeviceStats(storage) ?? emptyDeviceStats();
+  const current = stats[mode];
+  saveDeviceStats(
+    {
+      ...stats,
+      [mode]: {
+        totalQuestions: current.totalQuestions + summary.total,
+        correctAnswers: current.correctAnswers + summary.correct,
+        totalSessions: current.totalSessions + 1,
+        totalElapsedMs: current.totalElapsedMs + summary.durationMs,
+      },
     },
     storage,
   );

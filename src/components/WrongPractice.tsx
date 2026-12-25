@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Question } from "../quiz/quiz";
 import { addWrongEntry } from "../storage/wrongbook";
+import ConfirmDialog from "./ConfirmDialog";
 import QuestionCard from "./QuestionCard";
 
 interface WrongPracticeProps {
@@ -13,6 +14,7 @@ interface WrongPracticeProps {
 export default function WrongPractice({ questions, onBack }: WrongPracticeProps) {
   const [index, setIndex] = useState(0);
   const [finished, setFinished] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const question = questions[index];
 
   const handleAnswered = (ok: boolean) => {
@@ -94,7 +96,7 @@ export default function WrongPractice({ questions, onBack }: WrongPracticeProps)
           错题练习 第 {index + 1} / {questions.length} 题
         </span>
         <button
-          onClick={onBack}
+          onClick={() => setConfirmOpen(true)}
           style={{
             border: "none",
             background: "none",
@@ -114,6 +116,17 @@ export default function WrongPractice({ questions, onBack }: WrongPracticeProps)
         onAnswered={handleAnswered}
         onContinue={next}
         continueLabel={index + 1 >= questions.length ? "完成练习" : "下一题"}
+      />
+
+      <ConfirmDialog
+        open={confirmOpen}
+        title="退出错题练习？"
+        message="退出后本轮未完成的错题不会继续练习，确定要退出吗？"
+        onConfirm={() => {
+          setConfirmOpen(false);
+          onBack();
+        }}
+        onCancel={() => setConfirmOpen(false)}
       />
     </div>
   );

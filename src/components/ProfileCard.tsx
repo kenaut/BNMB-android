@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { accountDisplayName } from "../account/mode";
 import { useAccount } from "../account/AccountProvider";
 import { useAuth } from "../auth/AuthProvider";
+import type { RepairChallenge } from "../api/client";
+import { useEconomy } from "../economy/EconomyProvider";
 import { containsSensitiveWord } from "../profile/sensitive";
 import {
   loadProgress,
@@ -13,6 +15,7 @@ import { syncStatusLabel, type SyncStatus } from "../sync/status";
 import { useSync } from "../sync/SyncProvider";
 import { toLocalDate } from "../training/streak";
 import { Avatar, AVATAR_PRESETS, readImageAsAvatar } from "./Avatar";
+import MakeupChallenge from "./MakeupChallenge";
 import StreakCalendar from "./StreakCalendar";
 
 /** 同步状态标签配色（与设置页共用同步状态文案） */
@@ -55,8 +58,16 @@ export function StreakFlame({
   /** 紧凑模式：只显示图标与天数，用于主页信息卡单行排版 */
   compact?: boolean;
 }) {
-  const lit = lastStudyDate !== null && lastStudyDate === toLocalDate(Date.now());
+  const { wallet, refresh: refreshEconomy } = useEconomy();
+  const authoritative = wallet && (wallet.repairs.length > 0 || wallet.checkins.length > 0)
+    ? wallet.streak
+    : null;
+  const displayCurrent = authoritative?.current ?? current;
+  const displayLongest = authoritative?.longest ?? longest;
+  const displayLastStudyDate = authoritative?.lastStudyDate ?? lastStudyDate;
+  const lit = displayLastStudyDate !== null && displayLastStudyDate === toLocalDate(Date.now());
   const [calendarOpen, setCalendarOpen] = useState(false);
+  const [challenge, setChallenge] = useState<RepairChallenge | null>(null);
   const flameSize = compact ? 20 : large ? 36 : 24;
   return (
     <>
@@ -64,7 +75,7 @@ export function StreakFlame({
         type="button"
         onClick={() => setCalendarOpen(true)}
         aria-label="查看连胜日历"
-        title={compact ? `火花连胜 · 最长 ${longest} 天` : "查看连胜日历"}
+        title={compact ? `火花连胜 · 最长 ${displayLongest} 天` : "查看连胜日历"}
         style={{
           display: "inline-flex",
           alignItems: "center",
@@ -94,21 +105,32 @@ export function StreakFlame({
         </svg>
         <span>
           <b style={{ fontSize: compact ? 14 : large ? 26 : 18, color: lit ? "var(--flame-text)" : "var(--text-tertiary)" }}>
-            {current} 天
+            {displayCurrent} 天
           </b>
           {!compact && (
             <span style={{ display: "block", fontSize: 12, color: "var(--text-tertiary)" }}>
-              火花连胜 · 最长 {longest} 天
+              火花连胜 · 最长 {displayLongest} 天
             </span>
           )}
         </span>
       </button>
       {calendarOpen && (
         <StreakCalendar
-          current={current}
-          longest={longest}
-          lastStudyDate={lastStudyDate}
+          current={displayCurrent}
+          longest={displayLongest}
+          lastStudyDate={displayLastStudyDate}
           onClose={() => setCalendarOpen(false)}
+          onStartChallenge={setChallenge}
+        />
+      )}
+      {challenge && (
+        <MakeupChallenge
+          challenge={challenge}
+          onCancel={() => setChallenge(null)}
+          onSuccess={() => {
+            setChallenge(null);
+            void refreshEconomy();
+          }}
         />
       )}
     </>

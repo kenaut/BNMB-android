@@ -1,7 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { createDefaultProgress, type UserProgress } from "../storage/progress";
-import type { DeviceStats } from "../storage/deviceStats";
-import { applySnapshotToProgress, buildSnapshot, recentResultId, settingsFromProgress } from "./snapshot";
+import { emptyDeviceStats, type DeviceStats, type ModeTotals } from "../storage/deviceStats";
+import { createDefaultClassifyProgress, loadClassifyProgress } from "../storage/classifyProgress";
+import { createDefaultGrammarProgress, loadGrammarProgress } from "../storage/grammarProgress";
+import { loadGrammarWrongBook } from "../storage/grammarWrongbook";
+import { loadCurrentBook } from "../storage/grammarCurrentBook";
+import type { StorageLike } from "../storage/persistence";
+import {
+  applySnapshotToExtraStores,
+  applySnapshotToProgress,
+  buildSnapshot,
+  recentResultId,
+  settingsFromProgress,
+} from "./snapshot";
 
 function progress(overrides: Partial<UserProgress> = {}): UserProgress {
   return { ...createDefaultProgress(), ...overrides };
@@ -9,32 +20,24 @@ function progress(overrides: Partial<UserProgress> = {}): UserProgress {
 
 function deviceFromProgress(p: UserProgress): DeviceStats {
   return {
+    ...emptyDeviceStats(),
     totalQuestions: p.totalQuestions,
     correctAnswers: p.correctAnswers,
     totalSessions: p.totalSessions,
     totalElapsedMs: p.totalElapsedMs,
     xp: p.xp,
-    xpDaily: {},
     forms: p.forms,
     verbs: p.verbs,
   };
 }
 
-const emptyDevice: DeviceStats = {
-  totalQuestions: 0,
-  correctAnswers: 0,
-  totalSessions: 0,
-  totalElapsedMs: 0,
-  xp: 0,
-  xpDaily: {},
-  forms: {},
-  verbs: {},
-};
+const emptyDevice: DeviceStats = emptyDeviceStats();
 
 describe("buildSnapshot", () => {
   it("统计与分形态计数取自设备贡献值，设置取自本地进度", () => {
     const local = progress({ profile: { nickname: "小明" }, theme: "dark", soundVolume: 0.2 });
     const device: DeviceStats = {
+      ...emptyDeviceStats(),
       totalQuestions: 10,
       correctAnswers: 8,
       totalSessions: 2,
@@ -175,5 +178,135 @@ describe("settingsFromProgress", () => {
     expect(Object.keys(settingsFromProgress(progress())).sort()).toEqual(
       ["preferences", "profile", "soundVolume", "theme"].sort(),
     );
+  });
+
+  it("当前教材随设置导出", () => {
+    const currentBook = {
+      id: "stdjp-v2-beginner-upper",
+      title: "新标日初级上册",
+      level: "N5",
+      description: "test",
+      chapterCount: 6,
+      questionCount: 53,
+    };
+    expect(settingsFromProgress(progress(), currentBook).grammarCurrentBook).toEqual(currentBook);
+  });
+});
+
+function memoryStorage(): StorageLike {
+  const map = new Map<string, string>();
+  return {
+    getItem: (key) => map.get(key) ?? null,
+    setItem: (key, value) => void map.set(key, value),
+    removeItem: (key) => void map.delete(key),
+  };
+}
+
+describe("形辩 / 语法活用 / 当前教材同步", () => {
+  it("进入快照并可回写本机（含错题删除墓碑）", () => {
+    const store = memoryStorage();
+    const totals: ModeTotals = {
+      totalQuestions: 6,
+      correctAnswers: 5,
+      totalSessions: 1,
+      totalElapsedMs: 12_000,
+    };
+    const device: DeviceStats = {
+      ...emptyDeviceStats(),
+      classify: totals,
+      grammar: totals,
+    };
+    const classify = {
+      ...createDefaultClassifyProgress(),
+      ...totals,
+      recentResults: [
+        {
+          kind: "classification" as const,
+          date: "2026-12-20 10:00",
+          totalQuestions: 6,
+          correctAnswers: 5,
+          accuracy: 5 / 6,
+          elapsedMs: 12_000,
+        },
+      ],
+    };
+    const grammar = {
+      ...createDefaultGrammarProgress(),
+      ...totals,
+      recentResults: [
+        {
+          kind: "grammar" as const,
+          setId: "n5-1",
+          setTitle: "ます形",
+          date: "2026-12-20 10:00",
+          totalQuestions: 6,
+          correctAnswers: 5,
+          accuracy: 5 / 6,
+          elapsedMs: 12_000,
+        },
+      ],
+    };
+    const currentBook = {
+      id: "stdjp-v2-beginner-upper",
+      title: "新标日初级上册",
+      level: "N5",
+      description: "test",
+      chapterCount: 6,
+      questionCount: 53,
+    };
+    const snapshot = buildSnapshot(
+      progress(),
+      device,
+      [],
+      1,
+      2,
+      undefined,
+      classify,
+      { entries: [{ verbId: "taberu", wrongCount: 2, lastWrongAt: 100 }], deleted: { "iku": 200 } },
+      grammar,
+      {
+        entries: [
+          {
+            question: {
+              id: "n5-1-q01",
+              setId: "n5-1",
+              kind: "conjugation_fill",
+              prompt: "填空",
+              sentence: "（　）",
+              verb: "書く",
+              targetForm: "ます形",
+              choices: [],
+              answer: "書きます",
+              alternatives: ["かきます"],
+              explanation: "解析",
+              audioText: "",
+              sortOrder: 1,
+            },
+            setTitle: "ます形",
+            wrongCount: 1,
+            lastWrongAt: 300,
+          },
+        ],
+        deleted: { "n5-1-q02": 400 },
+      },
+      currentBook,
+    );
+    expect(snapshot.settings.data.grammarCurrentBook).toEqual(currentBook);
+    expect(snapshot.classifyProgress?.totalQuestions).toBe(6);
+    expect(snapshot.classifyProgress?.recentResults[0].id).toBeTruthy();
+    expect(snapshot.classifyWrongBook).toHaveLength(1);
+    expect(snapshot.classifyWrongBookDeleted).toEqual({ iku: 200 });
+    expect(snapshot.grammarProgress?.totalQuestions).toBe(6);
+    expect(snapshot.grammarWrongBook?.[0].question.answer).toBe("書きます");
+    expect(snapshot.grammarWrongBookDeleted).toEqual({ "n5-1-q02": 400 });
+    expect(JSON.stringify(snapshot)).not.toMatch(/apiKey|tts|token|password/i);
+
+    applySnapshotToExtraStores(snapshot, store);
+    expect(loadClassifyProgress(store).totalQuestions).toBe(6);
+    expect(loadClassifyProgress(store).recentResults).toHaveLength(1);
+    expect(loadGrammarProgress(store).totalQuestions).toBe(6);
+    expect(loadGrammarWrongBook(store).entries).toHaveLength(1);
+    expect(loadGrammarWrongBook(store).deleted).toEqual({ "n5-1-q02": 400 });
+    expect(loadCurrentBook(store)).toEqual(currentBook);
   });
 });

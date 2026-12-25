@@ -11,6 +11,8 @@ export type QuestionKind = "input" | "choice";
  * - reverse：给出某个活用形 → 还原辞书形（辞书形借此加入学习）
  */
 export type QuestionDirection = "forward" | "reverse";
+/** 自选变形的出题方向：双向混合 / 只练逆向 / 不练逆向（只正向） */
+export type DirectionMode = "both" | "reverse-only" | "forward-only";
 
 /** 一道练习题（选择题附带 4 个选项） */
 export interface Question {
@@ -207,8 +209,8 @@ export function createQuestion(
 }
 
 /**
- * 生成 count 道组合互不重复的题目（组合 = 动词 × 活用形 × 出题方向），
- * 正向（辞书形→活用形）与逆向（活用形→辞书形）各占约一半。
+ * 生成 count 道组合互不重复的题目（组合 = 动词 × 活用形 × 出题方向）。
+ * directionMode 控制出题方向：both（各占约一半）/ reverse-only（只逆向）/ forward-only（不练逆向）。
  * choiceRatio 控制选择题占比（默认一半）。
  */
 export function createQuestions(
@@ -217,13 +219,14 @@ export function createQuestions(
   forms: readonly FormId[] = CONJUGATABLE_FORMS,
   rng: () => number = Math.random,
   choiceRatio = 0.5,
+  directionMode: DirectionMode = "both",
 ): Question[] {
   const combos: Array<{ verb: Verb; form: FormId; direction: QuestionDirection }> = [];
   for (const verb of pool) {
     for (const form of forms) {
       if (form === "dictionary") continue;
-      combos.push({ verb, form, direction: "forward" });
-      combos.push({ verb, form, direction: "reverse" });
+      if (directionMode !== "reverse-only") combos.push({ verb, form, direction: "forward" });
+      if (directionMode !== "forward-only") combos.push({ verb, form, direction: "reverse" });
     }
   }
   if (count > combos.length) {

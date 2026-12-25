@@ -46,6 +46,8 @@ interface QuestionCardProps {
   onContinue: () => void;
   /** 继续按钮文案（训练中最后一题传「查看结果」） */
   continueLabel?: string;
+  /** 是否允许「提示 / 看答案」（补签挑战必须为 false） */
+  allowAssist?: boolean;
 }
 
 /** 单个题目的作答卡片：输入 → 即时判分 → 继续。自由练习与训练回合共用。 */
@@ -54,6 +56,7 @@ export default function QuestionCard({
   onAnswered,
   onContinue,
   continueLabel = "下一题",
+  allowAssist = true,
 }: QuestionCardProps) {
   const [input, setInput] = useState("");
   const [result, setResult] = useState<boolean | null>(null);
@@ -319,6 +322,7 @@ export default function QuestionCard({
         />
       )}
 
+      {allowAssist && (
       <div
         className={hintOpen && result === null ? "expandable expandable-open" : "expandable"}
         aria-hidden={!(hintOpen && result === null)}
@@ -355,6 +359,7 @@ export default function QuestionCard({
           </div>
         </div>
       </div>
+      )}
 
       <div style={{ marginTop: 16, display: "flex", gap: 8, flexWrap: "wrap" }}>
         {result === null ? (
@@ -369,16 +374,20 @@ export default function QuestionCard({
                 检查
               </button>
             )}
-            <button
-              onClick={() => setHintOpen((open) => !open)}
-              aria-expanded={hintOpen}
-              style={secondaryBtnStyle}
-            >
-              {hintOpen ? "收起提示" : "提示"}
-            </button>
-            <button onClick={reveal} style={secondaryBtnStyle}>
-              看答案
-            </button>
+            {allowAssist && (
+              <>
+                <button
+                  onClick={() => setHintOpen((open) => !open)}
+                  aria-expanded={hintOpen}
+                  style={secondaryBtnStyle}
+                >
+                  {hintOpen ? "收起提示" : "提示"}
+                </button>
+                <button onClick={reveal} style={secondaryBtnStyle}>
+                  看答案
+                </button>
+              </>
+            )}
           </>
         ) : (
           <button ref={continueRef} onClick={onContinue} className="btn-primary" style={{ minWidth: 120 }}>

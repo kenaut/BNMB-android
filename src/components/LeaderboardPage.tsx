@@ -215,7 +215,7 @@ export default function LeaderboardPage() {
                       {userMeta(item) ? ` · ${userMeta(item)}` : ""}
                     </span>
                     <span style={{ display: "block", fontSize: 12, color: "var(--text-tertiary)", marginTop: 2 }}>
-                      XP {item.xp} · 累计答题 {item.totalQuestions} · 正确率 {item.accuracy}%
+                      XP {item.xp} · にま币 {item.balance} · 正确率 {item.accuracy}%
                     </span>
                   </span>
                   <span style={{ textAlign: "right", flexShrink: 0 }}>
@@ -345,6 +345,7 @@ function UserProfileView({ userId, onBack }: { userId: string; onBack: () => voi
 
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))", gap: 8, marginTop: 16 }}>
             <Stat label="XP" value={`${profile.xp}`} />
+            <Stat label="にま币" value={`${profile.balance}`} />
             <Stat label="累计答题" value={`${profile.totalQuestions}`} />
             <Stat label="正确率" value={`${profile.accuracy}%`} />
             <Stat label="完成局数" value={`${profile.totalSessions}`} />

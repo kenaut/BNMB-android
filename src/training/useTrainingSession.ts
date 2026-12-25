@@ -3,7 +3,8 @@ import { playSound } from "../audio/sound";
 import type { ConjugatableFormId } from "../domain/conjugate";
 import type { VerbLevel } from "../domain/types";
 import { filterVerbsByLevels } from "../data/verbs";
-import { createQuestions, type Question } from "../quiz/quiz";
+import { useEconomy } from "../economy/EconomyProvider";
+import { createQuestions, type DirectionMode, type Question } from "../quiz/quiz";
 import { recordCheckin } from "../storage/checkins";
 import { recordDeviceContribution } from "../storage/deviceStats";
 import { loadProgress, saveProgress } from "../storage/persistence";
@@ -53,8 +54,13 @@ export interface TrainingSession {
   currentQuestion: Question | null;
   /** 已用毫秒（由时间戳计算，组件按此渲染） */
   elapsedMs: number;
-  /** 开始一局；forms 传自选变形范围、levels 传自选等级范围（空/不传 = 按练习模式默认） */
-  start: (total?: number, forms?: ConjugatableFormId[], levels?: VerbLevel[]) => void;
+  /** 开始一局；forms/levels 传自选范围，directionMode 控制正逆方向（默认双向） */
+  start: (
+    total?: number,
+    forms?: ConjugatableFormId[],
+    levels?: VerbLevel[],
+    directionMode?: DirectionMode,
+  ) => void;
   answer: (isCorrect: boolean, userAnswer?: string) => void;
   next: () => void;
   restart: () => void;
@@ -69,6 +75,7 @@ export interface TrainingSession {
  * 保留当前回合状态，返回后继续刷新。
  */
 export function useTrainingSession(active = true): TrainingSession {
+  const economy = useEconomy();
   const [state, dispatch] = useReducer(reducer, undefined, createIdleSession);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [now, setNow] = useState(() => Date.now());
@@ -77,6 +84,8 @@ export function useTrainingSession(active = true): TrainingSession {
   const formsRef = useRef<ConjugatableFormId[] | null>(null);
   /** 自选等级范围（null = 全部级别）；「再来一局」沿用同一范围 */
   const levelsRef = useRef<VerbLevel[] | null>(null);
+  /** 自选出题方向；「再来一局」沿用同一设置 */
+  const directionModeRef = useRef<DirectionMode>("both");
   const savedResultAtRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -96,21 +105,34 @@ export function useTrainingSession(active = true): TrainingSession {
     recordCheckin(toLocalDate(result.endedAt));
     // 本设备贡献值：同步时按增量上传，保证多设备并发练习不互相覆盖
     recordDeviceContribution(result);
+    // にま币由云端按同一事件 ID 幂等发放，离线时入队等待恢复网络
+    economy.queueReward({
+      eventId: `${result.startedAt}|${result.total}|${result.correct}|conjugation`,
+      mode: "conjugation",
+      total: result.total,
+      correct: result.correct,
+    });
     // 完成提示音：与成绩写入共用同一把「每局一次」的守卫，避免 StrictMode 重放
     playSound("complete", progress.soundVolume);
-  }, [state]);
+  }, [state, economy]);
 
   const begin = useCallback(
-    (total: number, forms?: ConjugatableFormId[], levels?: readonly VerbLevel[]) => {
+    (
+      total: number,
+      forms?: ConjugatableFormId[],
+      levels?: readonly VerbLevel[],
+      directionMode: DirectionMode = "both",
+    ) => {
       totalRef.current = total;
       // 出题范围：自选变形优先，否则按练习模式（自由=全部 / 闯关=按批解锁）；
       // 自选形态还会与当前模式可用范围取交集，正向 / 逆向共用同一范围。
       // 等级按自选范围过滤；全组合洗牌后取前 N，回合内组合不重复
       formsRef.current = forms && forms.length > 0 ? forms : null;
       levelsRef.current = levels && levels.length > 0 ? [...levels] : null;
+      directionModeRef.current = directionMode;
       const scope = resolveQuestionForms(loadProgress(), formsRef.current ?? undefined);
       const pool = filterVerbsByLevels(levelsRef.current ?? undefined);
-      setQuestions(createQuestions(total, pool, scope));
+      setQuestions(createQuestions(total, pool, scope, Math.random, 0.5, directionMode));
       dispatch({ type: "start", total, now: Date.now() });
     },
     [],
@@ -119,12 +141,22 @@ export function useTrainingSession(active = true): TrainingSession {
   const currentQuestion = questions[state.index] ?? null;
 
   const start = useCallback(
-    (total = DEFAULT_QUESTION_COUNT, forms?: ConjugatableFormId[], levels?: VerbLevel[]) =>
-      begin(total, forms, levels),
+    (
+      total = DEFAULT_QUESTION_COUNT,
+      forms?: ConjugatableFormId[],
+      levels?: VerbLevel[],
+      directionMode: DirectionMode = "both",
+    ) => begin(total, forms, levels, directionMode),
     [begin],
   );
   const restart = useCallback(
-    () => begin(totalRef.current, formsRef.current ?? undefined, levelsRef.current ?? undefined),
+    () =>
+      begin(
+        totalRef.current,
+        formsRef.current ?? undefined,
+        levelsRef.current ?? undefined,
+        directionModeRef.current,
+      ),
     [begin],
   );
   const next = useCallback(() => dispatch({ type: "continue" }), []);

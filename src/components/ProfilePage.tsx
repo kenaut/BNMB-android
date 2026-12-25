@@ -10,6 +10,7 @@ import {
   genderLabel,
   jlptLabel,
 } from "../profile/options";
+import { useEconomy } from "../economy/EconomyProvider";
 import { containsSensitiveWord } from "../profile/sensitive";
 import {
   SETTINGS_APPLIED_EVENT,
@@ -58,6 +59,7 @@ function accountTypeLabel(type: ReturnType<typeof useAccount>["type"]): string {
 /** 个人主页：展示用户名与个人资料，为好友 / 排行榜打基础 */
 export default function ProfilePage() {
   const { type, user, identity } = useAccount();
+  const { balance, makeupCards, canTransact } = useEconomy();
   const [progress, setProgress] = useState<UserProgress>(() => loadProgress());
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Draft>(() => toDraft(loadProgress().profile));
@@ -152,6 +154,16 @@ export default function ProfilePage() {
           }}
         >
           <Stat label="XP" value={`${progress.xp}`} hint="每局按成绩获得" />
+          <Stat
+            label="にま币"
+            value={canTransact ? `${balance}` : "—"}
+            hint="云端权威余额"
+          />
+          <Stat
+            label="补签卡"
+            value={canTransact ? `${makeupCards} 张` : "—"}
+            hint="商城兑换"
+          />
           <Stat label="累计答题" value={`${progress.totalQuestions}`} />
           <Stat label="正确率" value={`${accuracy}%`} />
           <Stat label="完成局数" value={`${progress.totalSessions}`} />

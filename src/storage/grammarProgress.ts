@@ -2,7 +2,11 @@
  * 语法活用（活用）的独立统计与记录。
  * 与变形训练、形辩训练分开存放，互不影响。
  */
-import { getSafeStorage, type StorageLike } from "./persistence";
+import {
+  getSafeStorage,
+  PROGRESS_CHANGED_EVENT,
+  type StorageLike,
+} from "./persistence";
 
 export const GRAMMAR_PROGRESS_KEY = "bnmb-grammar-progress";
 /** 最多保留的最近记录条数 */
@@ -123,11 +127,16 @@ export function loadGrammarProgress(
 export function saveGrammarProgress(
   progress: GrammarProgress,
   storage: StorageLike | null = getSafeStorage(),
+  options: { silent?: boolean } = {},
 ): void {
   try {
     storage?.setItem(GRAMMAR_PROGRESS_KEY, JSON.stringify(progress));
   } catch {
     /* 存储不可用时忽略 */
+    return;
+  }
+  if (options.silent !== true && typeof window !== "undefined") {
+    window.dispatchEvent(new Event(PROGRESS_CHANGED_EVENT));
   }
 }
 

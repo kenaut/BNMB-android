@@ -1,4 +1,9 @@
 /** 云同步数据结构（与 worker/src/sync/types.ts 保持一致） */
+import type { ClassifyRecentResult } from "../storage/classifyProgress";
+import type { ClassifyWrongEntry } from "../storage/classifyWrongbook";
+import type { GrammarCurrentBook } from "../storage/grammarCurrentBook";
+import type { GrammarRecentResult } from "../storage/grammarProgress";
+import type { GrammarWrongEntry } from "../storage/grammarWrongbook";
 import type { Profile } from "../storage/progress";
 
 export interface Counter {
@@ -13,10 +18,13 @@ export interface SettingsData {
     showFormLabel: boolean;
     showVerbType: boolean;
     showSpecialTag: boolean;
+    showGrammarTranslation: boolean;
   };
   practiceMode?: "adventure" | "free";
   theme: "system" | "light" | "dark";
   soundVolume: number;
+  /** 语法活用的当前教材（随设置后写优先同步） */
+  grammarCurrentBook?: GrammarCurrentBook;
 }
 
 export interface StreakData {
@@ -69,6 +77,24 @@ export interface WrongBookEntry {
   lastWrongAt: number;
 }
 
+export interface ModeTotals {
+  totalQuestions: number;
+  correctAnswers: number;
+  totalSessions: number;
+  totalElapsedMs: number;
+}
+
+export type ClassifyRecentResultWithId = ClassifyRecentResult & { id: string };
+export type GrammarRecentResultWithId = GrammarRecentResult & { id: string };
+
+export interface ClassifySyncProgress extends ModeTotals {
+  recentResults: ClassifyRecentResultWithId[];
+}
+
+export interface GrammarSyncProgress extends ModeTotals {
+  recentResults: GrammarRecentResultWithId[];
+}
+
 export interface SyncSnapshot {
   version: 1;
   settings: { data: SettingsData; updatedAt: number };
@@ -86,8 +112,20 @@ export interface SyncSnapshot {
    * 服务端按 (设备, 日期) 取较大值合并；旧版本客户端不传此字段。
    */
   xpDaily?: Record<string, number>;
+  /** 形辩分类训练统计与记录 */
+  classifyProgress?: ClassifySyncProgress;
+  classifyWrongBook?: ClassifyWrongEntry[];
+  classifyWrongBookDeleted?: Record<string, number>;
+  /** 语法活用统计与记录 */
+  grammarProgress?: GrammarSyncProgress;
+  grammarWrongBook?: GrammarWrongEntry[];
+  grammarWrongBookDeleted?: Record<string, number>;
 }
 
 export const MAX_RECENT_RESULTS = 50;
 export const MAX_WRONG_BOOK = 500;
 export const MAX_WRONG_BOOK_DELETED = 1000;
+export const MAX_CLASSIFY_RECENT_RESULTS = 50;
+export const MAX_GRAMMAR_RECENT_RESULTS = 12;
+export const MAX_CLASSIFY_WRONG_BOOK = 500;
+export const MAX_GRAMMAR_WRONG_BOOK = 200;

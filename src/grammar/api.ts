@@ -56,28 +56,68 @@ export async function loadGrammarBooks(force = false): Promise<GrammarBooksResul
   }
 }
 
-/** 读取章节详情：版本一致时用缓存，否则拉取并覆盖；失败回退缓存 */
-export async function loadGrammarSet(setId: string, force = false): Promise<GrammarSetResult> {
+/**
+ * 批量读取章节详情：一次读缓存、并发拉取缺失章节、只写一次缓存。
+ * 顺序与入参一致；网络失败时若该章节有缓存则回退缓存。
+ */
+export async function loadGrammarSets(
+  setIds: string[],
+  force = false,
+): Promise<GrammarSetResult[]> {
   const cache = loadGrammarCache();
-  const summary = findChapter(cache.books, setId);
-  const cached = cache.details[setId];
-  if (!force && cached && summary && cached.version === summary.version) {
-    return { detail: detailFromCache(summary, cached.questions), fromCache: true };
-  }
-  try {
-    const detail = await getGrammarSet(setId);
-    const latest = loadGrammarCache();
-    latest.details[setId] = {
-      version: detail.set.version,
-      fetchedAt: Date.now(),
-      questions: detail.questions,
-    };
-    saveGrammarCache(latest);
-    return { detail, fromCache: false };
-  } catch (err) {
-    if (cached && summary) {
-      return { detail: detailFromCache(summary, cached.questions), fromCache: true };
+  const results: Array<GrammarSetResult | null> = new Array(setIds.length).fill(null);
+  const missing: Array<{ index: number; id: string }> = [];
+
+  setIds.forEach((id, index) => {
+    const summary = findChapter(cache.books, id);
+    const cached = cache.details[id];
+    if (!force && cached && summary && cached.version === summary.version) {
+      results[index] = { detail: detailFromCache(summary, cached.questions), fromCache: true };
+    } else {
+      missing.push({ index, id });
     }
-    throw err;
+  });
+
+  if (missing.length === 0) return results as GrammarSetResult[];
+
+  const fetched = await Promise.all(
+    missing.map(async ({ index, id }) => {
+      const summary = findChapter(cache.books, id);
+      const cached = cache.details[id];
+      try {
+        const detail = await getGrammarSet(id);
+        return { index, result: { detail, fromCache: false } as GrammarSetResult };
+      } catch (err) {
+        if (cached && summary) {
+          return {
+            index,
+            result: { detail: detailFromCache(summary, cached.questions), fromCache: true } as GrammarSetResult,
+          };
+        }
+        throw err;
+      }
+    }),
+  );
+
+  const latest = loadGrammarCache();
+  let changed = false;
+  for (const { result } of fetched) {
+    if (result.fromCache) continue;
+    latest.details[result.detail.set.id] = {
+      version: result.detail.set.version,
+      fetchedAt: Date.now(),
+      questions: result.detail.questions,
+    };
+    changed = true;
   }
+  if (changed) saveGrammarCache(latest);
+
+  for (const { index, result } of fetched) results[index] = result;
+  return results as GrammarSetResult[];
+}
+
+/** 读取单个章节详情：版本一致时用缓存，否则拉取并覆盖；失败回退缓存 */
+export async function loadGrammarSet(setId: string, force = false): Promise<GrammarSetResult> {
+  const [result] = await loadGrammarSets([setId], force);
+  return result;
 }

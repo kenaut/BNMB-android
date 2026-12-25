@@ -10,7 +10,7 @@ import StatsScreen from "../components/StatsScreen";
 import TrainingScreen from "../components/TrainingScreen";
 import WrongBook from "../components/WrongBook";
 import WrongPractice from "../components/WrongPractice";
-import { createQuestionFromEntry, type Question } from "../quiz/quiz";
+import { createQuestionFromEntry, type DirectionMode, type Question } from "../quiz/quiz";
 import type { WrongEntry } from "../storage/wrongbook";
 import { getResult } from "./session";
 import { useTrainingSession } from "./useTrainingSession";
@@ -44,6 +44,7 @@ export default function Training({
   const [freeScope, setFreeScope] = useState<{
     forms: ConjugatableFormId[];
     levels: VerbLevel[];
+    directionMode: DirectionMode;
   } | null>(null);
   // 错题练习：从错题本选中的条目重建题目后按顺序练习
   const [wrongPractice, setWrongPractice] = useState<Question[] | null>(null);
@@ -59,18 +60,19 @@ export default function Training({
   const startDefault = useCallback(() => session.start(), [session.start]);
 
   const startFreePractice = useCallback(
-    () => setFreeScope({ forms: [], levels: [...VERB_LEVELS] }),
+    () => setFreeScope({ forms: [], levels: [...VERB_LEVELS], directionMode: "both" }),
     [],
   );
 
   const startCustom = useCallback(
-    (forms: ConjugatableFormId[], levels: VerbLevel[]) =>
-      session.start(session.state.total, forms, levels),
+    (forms: ConjugatableFormId[], levels: VerbLevel[], directionMode: DirectionMode) =>
+      session.start(session.state.total, forms, levels, directionMode),
     [session.start, session.state.total],
   );
 
   const openCustomPractice = useCallback(
-    (forms: ConjugatableFormId[], levels: VerbLevel[]) => setFreeScope({ forms, levels }),
+    (forms: ConjugatableFormId[], levels: VerbLevel[], directionMode: DirectionMode) =>
+      setFreeScope({ forms, levels, directionMode }),
     [],
   );
 
@@ -102,6 +104,7 @@ export default function Training({
       <Quiz
         forms={freeScope.forms}
         levels={freeScope.levels}
+        directionMode={freeScope.directionMode}
         onBack={() => setFreeScope(null)}
       />
     );

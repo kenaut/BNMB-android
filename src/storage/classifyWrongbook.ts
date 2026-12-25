@@ -1,14 +1,17 @@
 /**
- * 形辩（分类训练）独立错题本：按动词去重，记录被判错的动词。
- *
- * 与变形训练错题本完全分开（不同的 localStorage key），
- * 仅本地使用，不进入云同步快照。
+ * 形辩（分类训练）独立错题本（本地 + 云同步）：按动词去重，记录被判错的动词。
+ * 与变形训练错题本完全分开（不同的 localStorage key），删除采用墓碑避免跨设备复活。
  */
 import type { Verb } from "../domain/types";
-import { getSafeStorage, type StorageLike } from "./persistence";
+import {
+  getSafeStorage,
+  PROGRESS_CHANGED_EVENT,
+  type StorageLike,
+} from "./persistence";
 
 export const CLASSIFY_WRONG_BOOK_KEY = "bnmb-classify-wrongbook";
 const MAX_ENTRIES = 500;
+const MAX_DELETED = 1000;
 
 export interface ClassifyWrongEntry {
   /** 去重键 = 动词 id */
@@ -17,6 +20,11 @@ export interface ClassifyWrongEntry {
   wrongCount: number;
   /** 最近一次判错时间（毫秒） */
   lastWrongAt: number;
+}
+
+export interface ClassifyWrongBookState {
+  entries: ClassifyWrongEntry[];
+  deleted: Record<string, number>;
 }
 
 function sanitizeEntry(value: unknown): ClassifyWrongEntry | null {
@@ -34,6 +42,18 @@ function sanitizeEntry(value: unknown): ClassifyWrongEntry | null {
   };
 }
 
+function sanitizeDeleted(raw: unknown): Record<string, number> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const items: Array<[string, number]> = [];
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!key || key.length > 200) continue;
+    if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) continue;
+    items.push([key, Math.floor(value)]);
+  }
+  items.sort((a, b) => a[1] - b[1]);
+  return Object.fromEntries(items.slice(-MAX_DELETED));
+}
+
 /** 校验并去重错题条目（导入 / 旧存档共用） */
 export function sanitizeClassifyWrongEntries(raw: unknown): ClassifyWrongEntry[] {
   if (!Array.isArray(raw)) return [];
@@ -43,7 +63,7 @@ export function sanitizeClassifyWrongEntries(raw: unknown): ClassifyWrongEntry[]
     if (!entry) continue;
     const prev = byId.get(entry.verbId);
     if (prev) {
-      prev.wrongCount += entry.wrongCount;
+      prev.wrongCount = Math.max(prev.wrongCount, entry.wrongCount);
       prev.lastWrongAt = Math.max(prev.lastWrongAt, entry.lastWrongAt);
     } else {
       byId.set(entry.verbId, entry);
@@ -52,37 +72,87 @@ export function sanitizeClassifyWrongEntries(raw: unknown): ClassifyWrongEntry[]
   return [...byId.values()].slice(-MAX_ENTRIES);
 }
 
+export function sanitizeClassifyWrongBook(
+  entries: unknown,
+  deleted: unknown,
+): ClassifyWrongBookState {
+  return {
+    entries: sanitizeClassifyWrongEntries(entries),
+    deleted: sanitizeDeleted(deleted),
+  };
+}
+
+/** 读取完整状态；兼容旧版纯数组存档 */
+export function loadClassifyWrongBook(
+  storage: StorageLike | null = getSafeStorage(),
+): ClassifyWrongBookState {
+  if (!storage) return { entries: [], deleted: {} };
+  try {
+    const raw = storage.getItem(CLASSIFY_WRONG_BOOK_KEY);
+    if (!raw) return { entries: [], deleted: {} };
+    const parsed: unknown = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return { entries: sanitizeClassifyWrongEntries(parsed), deleted: {} };
+    }
+    if (!parsed || typeof parsed !== "object") return { entries: [], deleted: {} };
+    const o = parsed as Record<string, unknown>;
+    return sanitizeClassifyWrongBook(o.entries, o.deleted);
+  } catch {
+    return { entries: [], deleted: {} };
+  }
+}
+
 export function loadClassifyWrongEntries(
   storage: StorageLike | null = getSafeStorage(),
 ): ClassifyWrongEntry[] {
-  if (!storage) return [];
-  try {
-    const raw = storage.getItem(CLASSIFY_WRONG_BOOK_KEY);
-    if (!raw) return [];
-    return sanitizeClassifyWrongEntries(JSON.parse(raw));
-  } catch {
-    return [];
-  }
+  return loadClassifyWrongBook(storage).entries;
+}
+
+function dispatchChanged(): void {
+  if (typeof window === "undefined" || typeof window.dispatchEvent !== "function") return;
+  window.dispatchEvent(new Event(PROGRESS_CHANGED_EVENT));
 }
 
 function saveEntries(
   entries: ClassifyWrongEntry[],
+  deleted: Record<string, number>,
   storage: StorageLike | null,
+  silent: boolean,
 ): void {
   if (!storage) return;
   try {
-    storage.setItem(CLASSIFY_WRONG_BOOK_KEY, JSON.stringify(entries.slice(-MAX_ENTRIES)));
+    storage.setItem(
+      CLASSIFY_WRONG_BOOK_KEY,
+      JSON.stringify({
+        entries: sanitizeClassifyWrongEntries(entries).slice(-MAX_ENTRIES),
+        deleted,
+      }),
+    );
   } catch {
     /* 忽略 */
+    return;
   }
+  if (!silent) dispatchChanged();
 }
 
-/** 用导入数据整体替换（导入备份时使用） */
+/** 用导入 / 云端数据整体替换（同步应用时 silent=true） */
+export function replaceClassifyWrongBook(
+  entries: unknown,
+  deleted: unknown = {},
+  storage: StorageLike | null = getSafeStorage(),
+  options: { silent?: boolean } = {},
+): void {
+  const state = sanitizeClassifyWrongBook(entries, deleted);
+  saveEntries(state.entries, state.deleted, storage, options.silent === true);
+}
+
+/** 兼容旧调用：只替换有效条目 */
 export function replaceClassifyWrongEntries(
   raw: unknown,
   storage: StorageLike | null = getSafeStorage(),
+  options: { silent?: boolean } = {},
 ): void {
-  saveEntries(sanitizeClassifyWrongEntries(raw), storage);
+  replaceClassifyWrongBook(raw, loadClassifyWrongBook(storage).deleted, storage, options);
 }
 
 /** 收录一次判错的动词；已存在时只累加错误次数 */
@@ -91,26 +161,33 @@ export function addClassifyWrongEntry(
   storage: StorageLike | null = getSafeStorage(),
   now: number = Date.now(),
 ): void {
-  const entries = loadClassifyWrongEntries(storage);
-  const existing = entries.find((e) => e.verbId === verb.id);
+  const state = loadClassifyWrongBook(storage);
+  delete state.deleted[verb.id];
+  const existing = state.entries.find((e) => e.verbId === verb.id);
   if (existing) {
     existing.wrongCount += 1;
     existing.lastWrongAt = now;
   } else {
-    entries.push({ verbId: verb.id, wrongCount: 1, lastWrongAt: now });
+    state.entries.push({ verbId: verb.id, wrongCount: 1, lastWrongAt: now });
   }
-  saveEntries(entries, storage);
+  saveEntries(state.entries, state.deleted, storage, false);
 }
 
-/** 用户手动删除一条分类错题 */
+/** 用户手动删除一条分类错题（记录墓碑，同步后不会复活） */
 export function removeClassifyWrongEntry(
   verbId: string,
   storage: StorageLike | null = getSafeStorage(),
+  now: number = Date.now(),
 ): void {
-  const entries = loadClassifyWrongEntries(storage);
-  const next = entries.filter((e) => e.verbId !== verbId);
-  if (next.length === entries.length) return;
-  saveEntries(next, storage);
+  const state = loadClassifyWrongBook(storage);
+  const next = state.entries.filter((e) => e.verbId !== verbId);
+  if (next.length === state.entries.length) return;
+  saveEntries(
+    next,
+    sanitizeDeleted({ ...state.deleted, [verbId]: now }),
+    storage,
+    false,
+  );
 }
 
 export function clearClassifyWrongBook(storage: StorageLike | null = getSafeStorage()): void {
@@ -119,4 +196,5 @@ export function clearClassifyWrongBook(storage: StorageLike | null = getSafeStor
   } catch {
     /* 忽略 */
   }
+  dispatchChanged();
 }

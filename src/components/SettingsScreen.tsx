@@ -64,6 +64,11 @@ const PREF_ITEMS: Array<{ key: keyof Preferences; title: string; desc: string }>
     title: "特例标签",
     desc: "标注特殊变化（如 行く 的促音便例外、ある 的特殊否定与可能形）。",
   },
+  {
+    key: "showGrammarTranslation",
+    title: "语法句意",
+    desc: "在语法活用题中显示句子的中文意思（不泄露填空答案）。",
+  },
 ];
 
 /** 开发者与反馈入口（设置页最底部） */

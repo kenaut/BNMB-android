@@ -2,15 +2,24 @@
  * 备份导入的写入逻辑：把 parseImport 的解析结果写回本机。
  * 数据管理页与登录页的「导入本地账号配置文件」共用，避免两处写入规则不一致。
  */
-import { saveClassifyProgress, sanitizeClassifyProgress } from "./classifyProgress";
-import { replaceClassifyWrongEntries } from "./classifyWrongbook";
+import {
+  saveClassifyProgress,
+  sanitizeClassifyProgress,
+} from "./classifyProgress";
+import {
+  replaceClassifyWrongBook,
+} from "./classifyWrongbook";
+import {
+  clearCurrentBook,
+  sanitizeCurrentBook,
+  saveCurrentBook,
+} from "./grammarCurrentBook";
 import {
   saveGrammarProgress,
   sanitizeGrammarProgress,
 } from "./grammarProgress";
 import {
-  sanitizeGrammarWrongEntries,
-  saveGrammarWrongEntries,
+  replaceGrammarWrongBook,
 } from "./grammarWrongbook";
 import {
   getSafeStorage,
@@ -39,11 +48,16 @@ export function applyBackup(
   }
   if (payload.classify) {
     saveClassifyProgress(sanitizeClassifyProgress(payload.classify.progress), storage);
-    replaceClassifyWrongEntries(payload.classify.wrongBook, storage);
+    replaceClassifyWrongBook(payload.classify.wrongBook, payload.classify.deleted, storage);
   }
   if (payload.grammar) {
     saveGrammarProgress(sanitizeGrammarProgress(payload.grammar.progress), storage);
-    saveGrammarWrongEntries(sanitizeGrammarWrongEntries(payload.grammar.wrongBook), storage);
+    replaceGrammarWrongBook(payload.grammar.wrongBook, payload.grammar.deleted, storage);
+  }
+  if (payload.grammarCurrentBook !== undefined) {
+    const current = sanitizeCurrentBook(payload.grammarCurrentBook);
+    if (current) saveCurrentBook(current, storage);
+    else clearCurrentBook(storage);
   }
   return true;
 }

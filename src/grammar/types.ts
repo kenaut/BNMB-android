@@ -79,6 +79,8 @@ export interface GrammarQuestion {
   answer: string;
   /** 其他可接受的等价答案（假名写法等） */
   alternatives: string[];
+  /** 句子中文意思（不泄露填空答案） */
+  translation?: string;
   /** 解析 */
   explanation: string;
   /** TTS 朗读文本 */
@@ -111,14 +113,16 @@ export function isGrammarKind(value: unknown): value is GrammarQuestionKind {
 }
 
 /**
- * 答案归一化：去空白、全角转半角、统一大小写无关比较用的空格，
- * 让用户输入「かきます」「書きます 」都能正确判分。
+ * 答案归一化：Unicode NFKC、去空白、片假名统一为平假名、忽略句末标点与逗号差异。
+ * 让用户随意输入「書きます」「かきます」「ｶｷﾏｽ」「…します」或「…します。」都能判对，
+ * 但不会忽略助词等有语法意义的差异。
  */
 export function normalizeGrammarAnswer(text: string): string {
   return text
+    .normalize("NFKC")
     .replace(/[\u3000\s]+/g, "")
-    .replace(/[０-９Ａ-Ｚａ-ｚ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
-    .trim();
+    .replace(/[\u30a1-\u30fa]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60))
+    .replace(/[。．.、，,！!？?]/g, "");
 }
 
 /** 判断作答是否正确：命中标准答案或任一可接受答案 */

@@ -153,6 +153,7 @@ describe("preferences 持久化", () => {
       showFormLabel: true,
       showVerbType: true,
       showSpecialTag: true,
+      showGrammarTranslation: true,
     });
   });
 
@@ -166,6 +167,7 @@ describe("preferences 持久化", () => {
           showFormLabel: true,
           showVerbType: false,
           showSpecialTag: false,
+          showGrammarTranslation: false,
         },
       },
       s,
@@ -175,6 +177,7 @@ describe("preferences 持久化", () => {
       showFormLabel: true,
       showVerbType: false,
       showSpecialTag: false,
+      showGrammarTranslation: false,
     });
   });
 
@@ -190,6 +193,7 @@ describe("preferences 持久化", () => {
       showFormLabel: true,
       showVerbType: true,
       showSpecialTag: true,
+      showGrammarTranslation: true,
     });
   });
 });

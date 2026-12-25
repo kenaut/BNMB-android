@@ -12,6 +12,23 @@ import { getSync, putSync } from "../api/client";
 import { useAccount } from "../account/AccountProvider";
 import { loadCheckins, saveCheckins } from "../storage/checkins";
 import {
+  loadClassifyProgress,
+  type ClassifyProgress,
+} from "../storage/classifyProgress";
+import {
+  loadClassifyWrongBook,
+  type ClassifyWrongBookState,
+} from "../storage/classifyWrongbook";
+import { loadCurrentBook } from "../storage/grammarCurrentBook";
+import {
+  loadGrammarProgress,
+  type GrammarProgress,
+} from "../storage/grammarProgress";
+import {
+  loadGrammarWrongBook,
+  type GrammarWrongBookState,
+} from "../storage/grammarWrongbook";
+import {
   addDeviceStats,
   deviceStatsFromProgress,
   emptyDeviceStats,
@@ -41,7 +58,11 @@ import {
   type ConflictResolution,
   type SyncConflictInfo,
 } from "./conflict";
-import { applySnapshotToProgress, buildSnapshot } from "./snapshot";
+import {
+  applySnapshotToExtraStores,
+  applySnapshotToProgress,
+  buildSnapshot,
+} from "./snapshot";
 import type { SyncStatus } from "./status";
 import type { SyncSnapshot } from "./types";
 
@@ -76,6 +97,18 @@ function collectCheckins(progress: ReturnType<typeof loadProgress>): string[] {
     dates.push(progress.streak.lastStudyDate);
   }
   return dates;
+}
+
+function hasExtraProgress(
+  progress: ClassifyProgress | GrammarProgress,
+  wrong: ClassifyWrongBookState | GrammarWrongBookState,
+): boolean {
+  return (
+    progress.totalQuestions > 0 ||
+    progress.recentResults.length > 0 ||
+    wrong.entries.length > 0 ||
+    Object.keys(wrong.deleted).length > 0
+  );
 }
 
 export function SyncProvider({ children }: { children: ReactNode }) {
@@ -135,6 +168,8 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       // 云端错题本覆盖本机（服务端已完成并集合并，silent 避免同步循环）
       const wrongBook = sanitizeWrongBook(snapshot.wrongBook, snapshot.wrongBookDeleted);
       replaceWrongBook(wrongBook.entries, wrongBook.deleted, undefined, { silent: true });
+      // 形辩 / 语法活用的统计、错题、当前教材同样以云端结果为准
+      applySnapshotToExtraStores(snapshot);
       const meta = loadSyncMeta();
       saveSyncMeta({
         settingsUpdatedAt: snapshot.settings.updatedAt,
@@ -178,19 +213,27 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       const deviceId = meta.deviceId || createDeviceId();
       const progress = loadProgress();
       const checkins = collectCheckins(progress);
+      const classify = loadClassifyProgress();
+      const classifyWrong = loadClassifyWrongBook();
+      const grammar = loadGrammarProgress();
+      const grammarWrong = loadGrammarWrongBook();
+      const localExtra = {
+        classify: hasExtraProgress(classify, classifyWrong),
+        grammar: hasExtraProgress(grammar, grammarWrong),
+      };
       const action = decideAccountAction(meta.ownerUserId, currentUid);
 
       // 跨账号，或匿名本地数据遇到已有云端数据：先取云端概况，暂停并询问用户
       const mustCheckConflict =
         action === "needs-confirm" ||
-        (action === "adopt-local" && hasMeaningfulLocal(progress, checkins));
+        (action === "adopt-local" && hasMeaningfulLocal(progress, checkins, localExtra));
       if (mustCheckConflict) {
         const remote = await getSync(deviceId);
         const info = detectConflict({
           ownerUserId: meta.ownerUserId,
           currentUserId: currentUid,
           ownerUsername: meta.ownerUsername,
-          local: { progress, checkins },
+          local: { progress, checkins, ...localExtra },
           cloud: remote.snapshot,
         });
         if (info) {
@@ -202,7 +245,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       }
 
       // 正常增量同步：匿名数据或缺少设备贡献值时，以本机现有进度作为本设备贡献
-      const device = loadDeviceStats() ?? initDeviceStatsFromProgress(progress);
+      const device = loadDeviceStats() ?? initDeviceStatsFromProgress(progress, classify, grammar);
       // 立即记录归属，避免同步失败后再登录其他账号时误把本机数据合并过去
       saveSyncMeta({
         ...meta,
@@ -218,6 +261,11 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         meta.settingsUpdatedAt,
         Date.now(),
         loadWrongBook(),
+        classify,
+        classifyWrong,
+        grammar,
+        grammarWrong,
+        loadCurrentBook(),
       );
       const uploaded = await putSync(local, deviceId);
       applySyncedSnapshot(uploaded.snapshot, currentUid, usernameRef.current);
@@ -352,7 +400,9 @@ export function SyncProvider({ children }: { children: ReactNode }) {
 
         if (resolution === "merge") {
           // C. 合并：设备贡献值 = 目标账号下本设备基线 + 本机贡献，上传时增量恰好等于本机贡献
-          const local = loadDeviceStats() ?? initDeviceStatsFromProgress(loadProgress());
+          const local =
+            loadDeviceStats() ??
+            initDeviceStatsFromProgress(loadProgress(), loadClassifyProgress(), loadGrammarProgress());
           const remote = await getSync(deviceId);
           saveDeviceStats(addDeviceStats(remote.deviceBaseline ?? emptyDeviceStats(), local));
           bindOwner();
@@ -366,8 +416,17 @@ export function SyncProvider({ children }: { children: ReactNode }) {
 
         // A. 保留本地：以本机完整聚合值覆盖云端对应数据
         const progress = loadProgress();
+        const classify = loadClassifyProgress();
+        const classifyWrong = loadClassifyWrongBook();
+        const grammar = loadGrammarProgress();
+        const grammarWrong = loadGrammarWrongBook();
         // 每日 XP 只存在于设备贡献值中，覆盖时延续本设备已有的每日记录
-        const aggregate = deviceStatsFromProgress(progress, loadDeviceStats()?.xpDaily ?? {});
+        const aggregate = deviceStatsFromProgress(
+          progress,
+          loadDeviceStats()?.xpDaily ?? {},
+          classify,
+          grammar,
+        );
         const snapshot = buildSnapshot(
           progress,
           aggregate,
@@ -375,6 +434,11 @@ export function SyncProvider({ children }: { children: ReactNode }) {
           Date.now(),
           Date.now(),
           loadWrongBook(),
+          classify,
+          classifyWrong,
+          grammar,
+          grammarWrong,
+          loadCurrentBook(),
         );
         const replaced = await putSync(snapshot, deviceId, "replace");
         saveDeviceStats(aggregate);

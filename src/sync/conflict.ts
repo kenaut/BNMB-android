@@ -54,17 +54,35 @@ export function summarizeCloud(snapshot: SyncSnapshot): DataSummary {
   };
 }
 
-export function hasMeaningfulLocal(progress: UserProgress, checkins: string[]): boolean {
+export function hasMeaningfulLocal(
+  progress: UserProgress,
+  checkins: string[],
+  extra: { classify?: boolean; grammar?: boolean } = {},
+): boolean {
   const s = summarizeLocal(progress, checkins);
   return (
-    s.totalQuestions > 0 || s.totalSessions > 0 || s.checkinDays > 0 || s.recentCount > 0
+    s.totalQuestions > 0 ||
+    s.totalSessions > 0 ||
+    s.checkinDays > 0 ||
+    s.recentCount > 0 ||
+    extra.classify === true ||
+    extra.grammar === true
   );
 }
 
 export function hasMeaningfulCloud(snapshot: SyncSnapshot): boolean {
   const s = summarizeCloud(snapshot);
   return (
-    s.totalQuestions > 0 || s.totalSessions > 0 || s.checkinDays > 0 || s.recentCount > 0
+    s.totalQuestions > 0 ||
+    s.totalSessions > 0 ||
+    s.checkinDays > 0 ||
+    s.recentCount > 0 ||
+    (snapshot.classifyProgress?.totalQuestions ?? 0) > 0 ||
+    (snapshot.classifyProgress?.recentResults.length ?? 0) > 0 ||
+    (snapshot.classifyWrongBook?.length ?? 0) > 0 ||
+    (snapshot.grammarProgress?.totalQuestions ?? 0) > 0 ||
+    (snapshot.grammarProgress?.recentResults.length ?? 0) > 0 ||
+    (snapshot.grammarWrongBook?.length ?? 0) > 0
   );
 }
 
@@ -78,7 +96,12 @@ export function detectConflict(input: {
   ownerUserId: string | null;
   currentUserId: string;
   ownerUsername: string | null;
-  local: { progress: UserProgress; checkins: string[] };
+  local: {
+    progress: UserProgress;
+    checkins: string[];
+    classify?: boolean;
+    grammar?: boolean;
+  };
   cloud: SyncSnapshot;
 }): SyncConflictInfo | null {
   const { ownerUserId, currentUserId, ownerUsername, local, cloud } = input;
@@ -92,7 +115,14 @@ export function detectConflict(input: {
     };
   }
 
-  if (!ownerUserId && hasMeaningfulLocal(local.progress, local.checkins) && hasMeaningfulCloud(cloud)) {
+  if (
+    !ownerUserId &&
+    hasMeaningfulLocal(local.progress, local.checkins, {
+      classify: local.classify,
+      grammar: local.grammar,
+    }) &&
+    hasMeaningfulCloud(cloud)
+  ) {
     return {
       kind: "local-vs-cloud",
       ownerUsername,

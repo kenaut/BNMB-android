@@ -8,6 +8,7 @@ import {
   PROGRESS_VERSION,
   type UserProgress,
 } from "./progress";
+import type { GrammarCurrentBook } from "./grammarCurrentBook";
 import type { WrongBookState } from "./wrongbook";
 
 export const STORAGE_KEY = "bnmb-progress";
@@ -193,9 +194,11 @@ export type ImportResult =
       /** 备份中的错题本原始字段（旧备份可能没有）；由调用方校验后写入 */
       wrongBook?: { entries: unknown; deleted: unknown };
       /** 备份中的形辩分类训练数据（旧备份可能没有）；由调用方校验后写入 */
-      classify?: { progress: unknown; wrongBook: unknown };
+      classify?: { progress: unknown; wrongBook: unknown; deleted?: unknown };
       /** 备份中的语法活用数据（旧备份可能没有）；由调用方校验后写入 */
-      grammar?: { progress: unknown; wrongBook: unknown };
+      grammar?: { progress: unknown; wrongBook: unknown; deleted?: unknown };
+      /** 备份中的当前教材设置（旧备份可能没有） */
+      grammarCurrentBook?: unknown;
     }
   | { ok: false; error: string };
 
@@ -224,12 +227,24 @@ export function parseImport(text: string): ImportResult {
       ? { entries: record.wrongBook, deleted: record.wrongBookDeleted }
       : undefined;
   const classify =
-    "classifyProgress" in record || "classifyWrongBook" in record
-      ? { progress: record.classifyProgress, wrongBook: record.classifyWrongBook }
+    "classifyProgress" in record ||
+    "classifyWrongBook" in record ||
+    "classifyWrongBookDeleted" in record
+      ? {
+          progress: record.classifyProgress,
+          wrongBook: record.classifyWrongBook,
+          deleted: record.classifyWrongBookDeleted,
+        }
       : undefined;
   const grammar =
-    "grammarProgress" in record || "grammarWrongBook" in record
-      ? { progress: record.grammarProgress, wrongBook: record.grammarWrongBook }
+    "grammarProgress" in record ||
+    "grammarWrongBook" in record ||
+    "grammarWrongBookDeleted" in record
+      ? {
+          progress: record.grammarProgress,
+          wrongBook: record.grammarWrongBook,
+          deleted: record.grammarWrongBookDeleted,
+        }
       : undefined;
   return {
     ok: true,
@@ -237,6 +252,7 @@ export function parseImport(text: string): ImportResult {
     ...(wrongBook ? { wrongBook } : {}),
     ...(classify ? { classify } : {}),
     ...(grammar ? { grammar } : {}),
+    ...("grammarCurrentBook" in record ? { grammarCurrentBook: record.grammarCurrentBook } : {}),
   };
 }
 
@@ -246,7 +262,7 @@ export function exportFileName(now: Date = new Date()): string {
   return `bnmb-backup-${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}.json`;
 }
 
-/** 导出为格式化 JSON 文本；传入错题本 / 分类 / 语法活用数据时一并写入备份（旧版本仍可忽略该字段） */
+/** 导出为格式化 JSON 文本；传入错题本 / 分类 / 语法活用 / 当前教材时一并写入备份 */
 export function serializeProgress(
   progress: UserProgress,
   wrongBook?: WrongBookState,
@@ -254,6 +270,9 @@ export function serializeProgress(
   classifyWrongBook?: unknown,
   grammarProgress?: unknown,
   grammarWrongBook?: unknown,
+  classifyDeleted?: unknown,
+  grammarDeleted?: unknown,
+  grammarCurrentBook?: GrammarCurrentBook | null,
 ): string {
   const payload: Record<string, unknown> = { ...progress };
   if (wrongBook) {
@@ -262,7 +281,10 @@ export function serializeProgress(
   }
   if (classify !== undefined) payload.classifyProgress = classify;
   if (classifyWrongBook !== undefined) payload.classifyWrongBook = classifyWrongBook;
+  if (classifyDeleted !== undefined) payload.classifyWrongBookDeleted = classifyDeleted;
   if (grammarProgress !== undefined) payload.grammarProgress = grammarProgress;
   if (grammarWrongBook !== undefined) payload.grammarWrongBook = grammarWrongBook;
+  if (grammarDeleted !== undefined) payload.grammarWrongBookDeleted = grammarDeleted;
+  if (grammarCurrentBook !== undefined) payload.grammarCurrentBook = grammarCurrentBook;
   return JSON.stringify(payload, null, 2);
 }

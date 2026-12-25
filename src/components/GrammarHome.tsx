@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { hasCachedQuestions, loadGrammarBooks, loadGrammarSet } from "../grammar/api";
+import { hasCachedQuestions, loadGrammarBooks, loadGrammarSets } from "../grammar/api";
 import type { GrammarBook } from "../grammar/types";
 import {
   loadCurrentBook,
@@ -17,6 +17,8 @@ interface GrammarHomeProps {
   onStartWrong: (entries: GrammarWrongEntry[]) => void;
   /** 练习结束后递增，刷新统计与错题本 */
   refreshKey: number;
+  /** 首次拉取题目中，禁用开始按钮并给出反馈 */
+  starting?: boolean;
 }
 
 const secondaryStyle: React.CSSProperties = {
@@ -62,7 +64,12 @@ type GrammarView = "home" | "shelf" | "chapters";
  * 活用入口：概览页（当前教材 + 统计 + 错题本）→ 独立书架页 → 书内「选择语法集」页。
  * 书籍与章节内容来自 bnmb-edu 数据库，不打包进前端，可缓存到本机离线练习。
  */
-export default function GrammarHome({ onStart, onStartWrong, refreshKey }: GrammarHomeProps) {
+export default function GrammarHome({
+  onStart,
+  onStartWrong,
+  refreshKey,
+  starting = false,
+}: GrammarHomeProps) {
   const [view, setView] = useState<GrammarView>("home");
   const [books, setBooks] = useState<GrammarBook[]>([]);
   const [loading, setLoading] = useState(false);
@@ -83,19 +90,24 @@ export default function GrammarHome({ onStart, onStartWrong, refreshKey }: Gramm
   /** 是否已进入过书架：首次进入时才请求数据，概览页不拉取题库列表 */
   const [shelfEntered, setShelfEntered] = useState(false);
 
-  const load = useCallback(async (force = false) => {
-    setLoading(true);
+  const load = useCallback(async (force = false, silent = false) => {
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const result = await loadGrammarBooks(force);
       setBooks(result.books);
       setFromCache(result.fromCache);
     } catch {
-      setError("语法书架加载失败，请检查网络后重试。");
+      if (!silent) setError("语法书架加载失败，请检查网络后重试。");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
+
+  // 首次进入「活用」时后台预拉书架，避免点「开始学习」时再等整目录接口
+  useEffect(() => {
+    void load(false, true);
+  }, [load]);
 
   useEffect(() => {
     if (shelfEntered) void load();
@@ -129,6 +141,14 @@ export default function GrammarHome({ onStart, onStartWrong, refreshKey }: Gramm
     ? (books.find((book) => book.id === current.id) ?? null)
     : null;
   const currentInfo: GrammarCurrentBook | null = currentLive ?? current;
+
+  // 后台预热当前教材首章，首次点「开始学习」时大概率可直接命中缓存
+  useEffect(() => {
+    if (!currentInfo) return;
+    const first = books.find((book) => book.id === currentInfo.id)?.chapters[0];
+    if (!first || hasCachedQuestions(first.id)) return;
+    void loadGrammarSets([first.id]).catch(() => {});
+  }, [books, currentInfo]);
 
   const toggle = (id: string) => {
     setSelected((prev) => {
@@ -194,14 +214,15 @@ export default function GrammarHome({ onStart, onStartWrong, refreshKey }: Gramm
     setView("shelf");
   };
 
-  /** 缓存整本书的所有章节 */
+  /** 并发缓存整本书的所有章节，并只写一次本地缓存 */
   const cacheBook = async (book: GrammarBook) => {
     setCacheError(null);
     setCaching(true);
     try {
-      for (const chapter of book.chapters) {
-        await loadGrammarSet(chapter.id, true);
-      }
+      await loadGrammarSets(
+        book.chapters.map((chapter) => chapter.id),
+        true,
+      );
       setCacheTick((v) => v + 1);
     } catch {
       setCacheError(`《${book.title}》缓存失败，请检查网络后重试。`);
@@ -604,11 +625,11 @@ export default function GrammarHome({ onStart, onStartWrong, refreshKey }: Gramm
             <button
               type="button"
               className="btn-primary"
-              disabled={picked.length === 0}
+              disabled={picked.length === 0 || starting}
               onClick={() => onStart(picked.map((c) => ({ id: c.id, title: c.title })))}
               style={{ minWidth: 160 }}
             >
-              开始训练
+              {starting ? "加载题目中…" : "开始训练"}
             </button>
             <span style={{ marginLeft: 10, fontSize: 12, color: "var(--text-tertiary)" }}>
               已选 {picked.length} 章

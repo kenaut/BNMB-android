@@ -10,11 +10,13 @@ import GrammarTraining from "./components/GrammarTraining";
 import LearnHub from "./components/LearnHub";
 import LeaderboardPage from "./components/LeaderboardPage";
 import SettingsScreen, { ModeSelectModal } from "./components/SettingsScreen";
+import ShopPage from "./components/ShopPage";
 import SyncConflictModal from "./components/SyncConflictModal";
 import UpdatePromptModal from "./components/UpdatePromptModal";
 import Training, { type PracticeActivity } from "./training/Training";
 import UpdateScreen from "./components/UpdateScreen";
 import VerbTable from "./components/VerbTable";
+import { EconomyProvider } from "./economy/EconomyProvider";
 import { loadProgress, PROGRESS_CHANGED_EVENT, saveProgress } from "./storage/persistence";
 import { syncReminderToNative } from "./notifications/native";
 import type { PracticeMode } from "./storage/progress";
@@ -33,6 +35,7 @@ type Tab =
   | "table"
   | "leaderboard"
   | "friends"
+  | "shop"
   | "settings";
 
 /** 标签页切换时淡出 / 淡入的时长（毫秒） */
@@ -48,15 +51,18 @@ const MemoGrammarTraining = memo(GrammarTraining);
 const MemoVerbTable = memo(VerbTable);
 const MemoLeaderboardPage = memo(LeaderboardPage);
 const MemoFriendsPage = memo(FriendsPage);
+const MemoShopPage = memo(ShopPage);
 const MemoSettingsScreen = memo(SettingsScreen);
 
-/** 应用根：登录状态 → 账户模式 → 云同步（本地模式不触发同步） */
+/** 应用根：登录状态 → 账户模式 → 云同步 → にま币经济（本地模式不触发同步） */
 export default function App() {
   return (
     <AuthProvider>
       <AccountProvider>
         <SyncProvider>
-          <AppGate />
+          <EconomyProvider>
+            <AppGate />
+          </EconomyProvider>
         </SyncProvider>
       </AccountProvider>
     </AuthProvider>
@@ -218,7 +224,8 @@ function AppShell() {
     setMode(m);
   };
 
-  const moreActive = tab === "leaderboard" || tab === "friends" || tab === "settings";
+  const moreActive =
+    tab === "leaderboard" || tab === "friends" || tab === "shop" || tab === "settings";
 
   return (
     <main className={immersive ? "app-shell app-shell-immersive" : "app-shell"}>
@@ -292,6 +299,11 @@ function AppShell() {
         {visited.has("friends") && (
           <TabPanel active={tab === "friends"}>
             <MemoFriendsPage />
+          </TabPanel>
+        )}
+        {visited.has("shop") && (
+          <TabPanel active={tab === "shop"}>
+            <MemoShopPage />
           </TabPanel>
         )}
         {visited.has("settings") && (
@@ -401,6 +413,7 @@ const BOTTOM_NAV: readonly { tab: Tab; label: string; icon: NavIconName }[] = [
 const MORE_ITEMS: readonly { tab: Tab; label: string; desc: string }[] = [
   { tab: "leaderboard", label: "排行榜", desc: "XP 与连胜排名" },
   { tab: "friends", label: "好友", desc: "关注、粉丝与互相关注" },
+  { tab: "shop", label: "商城", desc: "にま币兑换与补签卡" },
   { tab: "settings", label: "设置", desc: "偏好、提醒与版本更新" },
 ] as const;
 

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { FORM_LABELS, type ConjugatableFormId } from "../domain/conjugate";
 import type { VerbLevel } from "../domain/types";
 import { filterVerbsByLevels, VERB_LEVELS, verbs } from "../data/verbs";
+import type { DirectionMode } from "../quiz/quiz";
 import { loadProgress } from "../storage/persistence";
 import {
   countMasteredForms,
@@ -16,10 +17,24 @@ interface HomeScreenProps {
   onStart: () => void;
   onFreePractice: () => void;
   /** 自选变形：计分训练（计入正确率与掌握进度） */
-  onCustomStart: (forms: ConjugatableFormId[], levels: VerbLevel[]) => void;
+  onCustomStart: (
+    forms: ConjugatableFormId[],
+    levels: VerbLevel[],
+    directionMode: DirectionMode,
+  ) => void;
   /** 自选变形：不计分自由练习 */
-  onCustomPractice: (forms: ConjugatableFormId[], levels: VerbLevel[]) => void;
+  onCustomPractice: (
+    forms: ConjugatableFormId[],
+    levels: VerbLevel[],
+    directionMode: DirectionMode,
+  ) => void;
 }
+
+const DIRECTION_OPTIONS: Array<{ value: DirectionMode; label: string }> = [
+  { value: "both", label: "正向＋逆向" },
+  { value: "reverse-only", label: "只练逆向题" },
+  { value: "forward-only", label: "不练逆向题" },
+];
 
 /** 首页：标题 + 形态解锁进度 + 开始训练入口 + 自选变形 */
 export default function HomeScreen({
@@ -39,6 +54,7 @@ export default function HomeScreen({
   const [picking, setPicking] = useState(false);
   const [selected, setSelected] = useState<ConjugatableFormId[]>([]);
   const [levels, setLevels] = useState<VerbLevel[]>([...VERB_LEVELS]);
+  const [directionMode, setDirectionMode] = useState<DirectionMode>("both");
 
   const toggle = (f: ConjugatableFormId) =>
     setSelected((prev) =>
@@ -215,9 +231,40 @@ export default function HomeScreen({
                 </button>
               </div>
             </div>
+            <div style={{ borderTop: "1px dashed var(--border-muted)", marginTop: 16, paddingTop: 12 }}>
+              <p style={{ margin: "0 0 4px", fontSize: 14, color: "var(--text-secondary)" }}>
+                出题方向
+              </p>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+                {DIRECTION_OPTIONS.map((option) => {
+                  const active = directionMode === option.value;
+                  return (
+                    <button
+                      key={option.value}
+                      onClick={() => setDirectionMode(option.value)}
+                      aria-pressed={active}
+                      style={{
+                        cursor: "pointer",
+                        fontSize: 14,
+                        padding: "6px 14px",
+                        borderRadius: 16,
+                        backgroundColor: active ? "var(--accent-bg)" : "var(--surface)",
+                        color: active ? "var(--accent)" : "var(--text)",
+                        border: active ? "2px solid var(--accent)" : "1px solid var(--border)",
+                      }}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <p style={{ margin: "8px 0 0", fontSize: 13, color: "var(--text-tertiary)" }}>
+                逆向题：给出活用形，还原辞书形；「不练逆向题」即只练辞书形 → 活用形。
+              </p>
+            </div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 16 }}>
               <button
-                onClick={() => onCustomStart(selected, levels)}
+                onClick={() => onCustomStart(selected, levels, directionMode)}
                 disabled={!canStart}
                 className="btn-primary"
                 style={{ opacity: canStart ? 1 : 0.5 }}
@@ -225,7 +272,7 @@ export default function HomeScreen({
                 计分训练（{total} 题）
               </button>
               <button
-                onClick={() => onCustomPractice(selected, levels)}
+                onClick={() => onCustomPractice(selected, levels, directionMode)}
                 disabled={!canStart}
                 style={{
                   cursor: canStart ? "pointer" : "default",

@@ -108,6 +108,8 @@ export interface PublicUser {
   totalSessions: number;
   /** 累计 XP，用于公开显示与排行榜 */
   xp: number;
+  /** 云端权威にま币余额 */
+  balance: number;
   /** 正确率（0~100 的整数） */
   accuracy: number;
   /** 连续学习天数 */
@@ -240,5 +242,103 @@ export function putSync(
   return request("/api/sync", {
     method: "PUT",
     body: JSON.stringify({ snapshot, deviceId, ...(mode ? { mode } : {}) }),
+  });
+}
+
+// ---------- にま币经济系统（云端权威） ----------
+
+export type RewardMode = "conjugation" | "classify" | "grammar";
+
+export interface LedgerEntry {
+  eventId: string;
+  delta: number;
+  balanceAfter: number;
+  reason: string;
+  refType: string;
+  refId: string;
+  createdAt: number;
+}
+
+export interface WalletState {
+  balance: number;
+  inventory: Record<string, number>;
+  ledger: LedgerEntry[];
+  repairs: Array<{ targetDate: string; challengeId: string; createdAt: number }>;
+  checkins: string[];
+  streak: { current: number; longest: number; lastStudyDate: string | null };
+  serverTime: number;
+}
+
+export interface RewardRequest {
+  eventId: string;
+  mode: RewardMode;
+  total: number;
+  correct: number;
+}
+
+export interface RepairChallengeItem {
+  verbId: string;
+  form: string;
+  direction: "forward" | "reverse";
+  kind: "choice" | "input";
+}
+
+export interface RepairChallenge {
+  challengeId: string;
+  targetDate: string;
+  items: RepairChallengeItem[];
+  expiresAt: number;
+}
+
+export function getWallet(): Promise<WalletState> {
+  return request("/api/economy/wallet");
+}
+
+export function postReward(body: RewardRequest): Promise<{
+  balance: number;
+  coins: number;
+  duplicate: boolean;
+}> {
+  return request("/api/economy/reward", { method: "POST", body: JSON.stringify(body) });
+}
+
+export function postShopPurchase(
+  itemId: string,
+  idempotencyKey: string,
+): Promise<{ ok: true; balance: number; inventory: Record<string, number> }> {
+  return request("/api/economy/shop/purchase", {
+    method: "POST",
+    body: JSON.stringify({ itemId, idempotencyKey }),
+  });
+}
+
+export function postRepairStart(targetDate: string): Promise<RepairChallenge> {
+  return request("/api/economy/repair/challenge", {
+    method: "POST",
+    body: JSON.stringify({ targetDate }),
+  });
+}
+
+export function postRepairComplete(
+  challengeId: string,
+  answers: string[],
+): Promise<{
+  ok: boolean;
+  reason?: string;
+  targetDate?: string;
+  streak?: { current: number; longest: number; lastStudyDate: string | null };
+  inventory?: Record<string, number>;
+  checkins?: string[];
+}> {
+  return request("/api/economy/repair/complete", {
+    method: "POST",
+    body: JSON.stringify({ challengeId, answers }),
+  });
+}
+
+export function postRepairAbandon(challengeId: string): Promise<{ ok: true }> {
+  return request("/api/economy/repair/abandon", {
+    method: "POST",
+    body: JSON.stringify({ challengeId }),
   });
 }

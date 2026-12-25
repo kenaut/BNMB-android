@@ -3,9 +3,13 @@
  *
  * - 统计（题数 / 正确率 / 局数 / 用时）与最近记录只统计分类训练；
  * - 记录带 kind: "classification"，便于与变形训练记录区分；
- * - 该数据不进入云同步快照，因此不会被「变形训练」的同步覆盖。
+ * - 数据独立进入云同步快照，与「变形训练」的统计分开合并。
  */
-import { getSafeStorage, type StorageLike } from "./persistence";
+import {
+  getSafeStorage,
+  PROGRESS_CHANGED_EVENT,
+  type StorageLike,
+} from "./persistence";
 
 export const CLASSIFY_PROGRESS_KEY = "bnmb-classify-progress";
 export const CLASSIFY_PROGRESS_VERSION = 1;
@@ -142,12 +146,17 @@ export function loadClassifyProgress(
 export function saveClassifyProgress(
   state: ClassifyProgress,
   storage: StorageLike | null = getSafeStorage(),
+  options: { silent?: boolean } = {},
 ): void {
   if (!storage) return;
   try {
     storage.setItem(CLASSIFY_PROGRESS_KEY, JSON.stringify(state));
   } catch {
     /* 忽略：存储不可用时不影响练习 */
+    return;
+  }
+  if (options.silent !== true && typeof window !== "undefined") {
+    window.dispatchEvent(new Event(PROGRESS_CHANGED_EVENT));
   }
 }
 

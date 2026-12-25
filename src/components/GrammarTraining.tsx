@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { playSound } from "../audio/sound";
-import { loadGrammarSet } from "../grammar/api";
+import { loadGrammarSets } from "../grammar/api";
 import {
   GRAMMAR_KIND_LABELS,
   type GrammarQuestion,
   type GrammarQuestionKind,
 } from "../grammar/types";
+import { useEconomy } from "../economy/EconomyProvider";
+import { coinsForSession } from "../economy/rules";
 import { recordCheckin } from "../storage/checkins";
-import { recordExtraXp } from "../storage/deviceStats";
+import { recordExtraXp, recordModeContribution } from "../storage/deviceStats";
 import {
   loadGrammarProgress,
   saveGrammarProgress,
@@ -25,6 +27,7 @@ import {
 import { toLocalDate } from "../training/streak";
 import type { PracticeActivity } from "../training/Training";
 import GrammarHome from "./GrammarHome";
+import ConfirmDialog from "./ConfirmDialog";
 import GrammarQuestionCard from "./GrammarQuestionCard";
 
 /** 每回合题数 */
@@ -74,10 +77,15 @@ export default function GrammarTraining({
   active = true,
   onImmersiveChange,
 }: GrammarTrainingProps) {
+  const economy = useEconomy();
   const [round, setRound] = useState<RoundState | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [refreshKey, setRefreshKey] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
+  /** 首次拉取题目期间的加载态，避免按钮无反馈 */
+  const [starting, setStarting] = useState(false);
+  /** 退出练习二次确认弹窗（必须在所有条件返回之前声明） */
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const committedRef = useRef<number | null>(null);
   /** 「再来一局」沿用上次选择的语法集 */
   const lastSetsRef = useRef<{ id: string; title: string }[]>([]);
@@ -105,10 +113,17 @@ export default function GrammarTraining({
     saveProgress(applyGrammarToProgress(progress, summary));
     // XP 计入设备贡献值，随同步进入排行榜（满额，同变形训练）
     recordExtraXp(xpForGrammarSession(summary));
+    recordModeContribution("grammar", summary);
     recordCheckin(toLocalDate(endedAt));
+    economy.queueReward({
+      eventId: `${round.startedAt}|${summary.total}|${summary.correct}|grammar`,
+      mode: "grammar",
+      total: summary.total,
+      correct: summary.correct,
+    });
     playSound("complete", progress.soundVolume);
     setRefreshKey((v) => v + 1);
-  }, [round]);
+  }, [round, economy]);
 
   // 计时器：答题中且页面可见时刷新
   useEffect(() => {
@@ -127,11 +142,12 @@ export default function GrammarTraining({
   useEffect(() => () => onImmersiveChange?.(false), [onImmersiveChange]);
 
   const startRound = useCallback(async (sets: { id: string; title: string }[]) => {
-    if (sets.length === 0) return;
+    if (sets.length === 0 || starting) return;
     lastSetsRef.current = [...sets];
     setLoadError(null);
+    setStarting(true);
     try {
-      const loaded = await Promise.all(sets.map((set) => loadGrammarSet(set.id)));
+      const loaded = await loadGrammarSets(sets.map((set) => set.id));
       const pool: RoundItem[] = loaded.flatMap((result) =>
         result.detail.questions.map((question) => ({
           question,
@@ -161,8 +177,10 @@ export default function GrammarTraining({
       });
     } catch {
       setLoadError("语法集加载失败，请检查网络后重试，或先把语法集缓存到本机。");
+    } finally {
+      setStarting(false);
     }
-  }, []);
+  }, [starting]);
 
   const startWrongPractice = useCallback((entries: GrammarWrongEntry[]) => {
     if (entries.length === 0) return;
@@ -240,6 +258,7 @@ export default function GrammarTraining({
           onStart={(sets) => void startRound(sets)}
           onStartWrong={startWrongPractice}
           refreshKey={refreshKey}
+          starting={starting}
         />
       </div>
     );
@@ -302,7 +321,7 @@ export default function GrammarTraining({
           )}
         </div>
         <button
-          onClick={exit}
+          onClick={() => setConfirmOpen(true)}
           style={{
             border: "none",
             background: "none",
@@ -342,6 +361,17 @@ export default function GrammarTraining({
         onAnswered={answer}
         onContinue={next}
         continueLabel={isLast && round.feedback ? "查看结果" : "下一题"}
+      />
+
+      <ConfirmDialog
+        open={confirmOpen}
+        title="退出本局练习？"
+        message="退出后本局进度不会保存，已答题目也不会计入统计。确定要退出吗？"
+        onConfirm={() => {
+          setConfirmOpen(false);
+          exit();
+        }}
+        onCancel={() => setConfirmOpen(false)}
       />
     </div>
   );
@@ -389,6 +419,12 @@ function GrammarResult({
         <ResultStat label="答对" value={`${round.correct} / ${total}`} />
         <ResultStat label="用时" value={formatClock(elapsedMs)} />
         {round.scored && <ResultStat label="获得 XP" value={`+${xp}`} />}
+        {round.scored && (
+          <ResultStat
+            label="获得にま币"
+            value={`+${coinsForSession("grammar", total, round.correct)}`}
+          />
+        )}
       </div>
 
       {!round.scored && (

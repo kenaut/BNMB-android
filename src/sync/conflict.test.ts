@@ -21,7 +21,7 @@ function cloud(overrides: Partial<SyncSnapshot> = {}): SyncSnapshot {
     settings: {
       data: {
         profile: { nickname: "云端用户" },
-        preferences: { showFurigana: true, showFormLabel: true, showVerbType: true, showSpecialTag: true },
+        preferences: { showFurigana: true, showFormLabel: true, showVerbType: true, showSpecialTag: true, showGrammarTranslation: true },
         theme: "system",
         soundVolume: 0.5,
       },

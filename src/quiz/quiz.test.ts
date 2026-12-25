@@ -250,6 +250,15 @@ describe("createQuestions（回合内不重复）", () => {
     const directions = new Set(questions.map((q) => q.direction));
     expect(directions).toEqual(new Set(["forward", "reverse"]));
   });
+
+  it("directionMode=reverse-only 时只出逆向题，forward-only 时只出正向题", () => {
+    const pool = verbs.filter((v) => v.type === "kuru");
+    const reverse = createQuestions(10, pool, undefined, Math.random, 0.5, "reverse-only");
+    expect(new Set(reverse.map((q) => q.direction))).toEqual(new Set(["reverse"]));
+    const forward = createQuestions(10, pool, undefined, Math.random, 0.5, "forward-only");
+    expect(new Set(forward.map((q) => q.direction))).toEqual(new Set(["forward"]));
+    expect(() => createQuestions(12, pool, ["te"], Math.random, 0.5, "reverse-only")).toThrow();
+  });
 });
 
 describe("checkAnswer", () => {
